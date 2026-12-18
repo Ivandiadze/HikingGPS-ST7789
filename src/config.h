@@ -1,0 +1,14 @@
+#pragma once
+constexpr int SDA_PIN=4,SCL_PIN=5,GPS_RX=6,MODE_PIN=1,ACTION_PIN=3,BAT_PIN=0;
+constexpr int BAUD=9600, LIMIT=4096, DEBOUNCE=30, DOUBLE_MS=300, HOLD=800;
+constexpr unsigned SAVE_MS=60000, FIX_MS=2600, STEP_MS=15000;
+constexpr float STEP_M=10, MIN_SPEED=.55, MAX_SPEED=6, RADIUS=10, HOME_M=15;
+constexpr float QNH=101325, BAT_GAIN=2, DECLINATION=0, MOUNT=0;
+constexpr int AXIS[]={1,2,3}, MAG_AXIS[]={1,2,3}; // signed indices: forward, left, up
+constexpr float ALT_STEP=3, FILTER_SEC=7;
+
+// Unverified bench wiring. CS must be exposed. RST follows board reset.
+// GPIO20/21 reuse UART0. USB CDC and the receiver on UART1 remain separate.
+constexpr int TFT_SCLK=7,TFT_MOSI=10,TFT_DC=20,TFT_RST=-1,TFT_CS=21,TFT_BL=-1;
+constexpr int TFT_ROTATION=0,TFT_X_OFFSET=0,TFT_Y_OFFSET=0;
+constexpr unsigned TFT_HZ=27000000;

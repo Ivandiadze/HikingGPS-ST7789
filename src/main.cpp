@@ -1,0 +1,236 @@
+#ifndef HOST_TEST
+#include <Arduino.h>
+#include "config.h"
+#include <Wire.h>
+#include <TinyGPSPlus.h>
+#include <Adafruit_ST7789.h>
+#include <Adafruit_BMP085.h>
+#include <LittleFS.h>
+#include <Preferences.h>
+#include <esp_rom_crc.h>
+
+Adafruit_BMP085 bmp;
+TinyGPSPlus gps;
+TinyGPSCustom statusRMC(gps,"GPRMC",2), qualityGGA(gps,"GPGGA",6);
+Preferences prefs;
+#endif
+struct Point {int32_t lat,lon; int16_t z; uint16_t gap;};
+struct Stats {uint32_t version=0x47505301,n=0,ms=0; float dist=0,up=0,down=0;} st;
+Point path[LIMIT],pos,prevFix;
+float altitude=NAN,baseZ=NAN,heading=NAN,volts;
+bool active,back,discard,arrived,fixed,dirty,hasPrev,broken=true,flashErr,baro;
+int page,target,hits,moving;
+uint32_t now,lastFix,lastPoint,lastSave;
+#define FSYS LittleFS
+const char *draft="/draft", *saved="/saved", *tempFile="/tmp";
+uint32_t checksum(){
+ return esp_rom_crc32_le(esp_rom_crc32_le(0,(uint8_t*)&st,sizeof st),(uint8_t*)path,st.n*sizeof(Point));
+}
+bool loadTrack(const char *name){
+ st=Stats{};
+ if(!FSYS.exists(name)) return true;
+ File f=FSYS.open(name,"r"); uint32_t crc;
+ if(f && f.read((uint8_t*)&st,sizeof st)==sizeof st && st.version==Stats{}.version && st.n<=LIMIT &&
+ f.read((uint8_t*)path,st.n*sizeof(Point))==st.n*sizeof(Point) &&
+ f.read((uint8_t*)&crc,4)==4 && crc==checksum()) return true;
+ st=Stats{};return false;
+}
+bool snapshot(const char *name){
+ File f=FSYS.open(tempFile,"w"); uint32_t crc=checksum();
+ bool ok=f && f.write((uint8_t*)&st,sizeof st)==sizeof st &&
+ f.write((uint8_t*)path,st.n*sizeof(Point))==st.n*sizeof(Point) && f.write((uint8_t*)&crc,4)==4;
+ f.close();
+ return ok && FSYS.rename(tempFile,name);
+}
+void checkpoint(){
+ if(!dirty)return;
+ flashErr=!snapshot(draft); dirty=flashErr; lastSave=now;
+}
+double distanceM(Point a,Point b){
+ return gps.distanceBetween(a.lat/1e7,a.lon/1e7,b.lat/1e7,b.lon/1e7);
+}
+float bearing(Point a,Point b){
+ return gps.courseTo(a.lat/1e7,a.lon/1e7,b.lat/1e7,b.lon/1e7);
+}
+bool crossed(Point a,Point b,Point t){
+ double d=distanceM(a,b),r=distanceM(a,t),angle=radians(bearing(a,t)-bearing(a,b));
+ double s=r*cos(angle);
+ return d<30 && s>=0 && s<=d && fabs(r*sin(angle))<=RADIUS;
+}
+void resetLeg(){
+ broken=true; hasPrev=false; hits=moving=0; baseZ=NAN;
+}
+void appendPoint(bool gap){
+ if(st.n>=LIMIT){active=false;return;}
+ pos.gap=gap;
+ if(!gap)st.dist+=distanceM(path[st.n-1],pos);
+ path[st.n++]=pos; dirty=true; lastPoint=now;
+ if(st.n==1 || st.n==LIMIT)checkpoint();
+ if(st.n==LIMIT)active=false;
+}
+void navigate(){
+ while(target>0 && (distanceM(pos,path[target])<=RADIUS ||
+ (hasPrev && crossed(prevFix,pos,path[target])))) --target;
+ hits=(!target && distanceM(pos,path[0])<=HOME_M)?hits+1:0;
+ if(hits>=3){arrived=true;active=false;}
+}
+void recordFix(uint32_t dt,float speed){
+ if(broken){
+   appendPoint(true);broken=false;baseZ=altitude;return;
+ }
+ if(speed<MIN_SPEED || speed>MAX_SPEED || !hasPrev || distanceM(prevFix,pos)>MAX_SPEED*dt/1000+5){
+   moving=0;return;
+ }
+ if(++moving<2)return;
+ st.ms+=dt;dirty=true;
+ if(isfinite(altitude)){
+   if(!isfinite(baseZ))baseZ=altitude;
+   float dz=altitude-baseZ;
+   if(fabs(dz)>=ALT_STEP){if(dz>0)st.up+=dz;else st.down-=dz;baseZ=altitude;}
+ }
+ float d=distanceM(path[st.n-1],pos);
+ if(d>=STEP_M || (now-lastPoint>=STEP_MS && d>=4))appendPoint(false);
+}
+#include "sky.h"
+uint32_t searchStart;
+void loseFix(){sky.lost();fixed=false;resetLeg();}
+#ifndef HOST_TEST
+void readGPS(){
+ while(Serial1.available()){
+   char ch=Serial1.read();sky.feed(ch);
+   if(!gps.encode(ch))continue;
+   if((statusRMC.isUpdated() && statusRMC.value()[0]!='A') ||
+      (qualityGGA.isUpdated() && atoi(qualityGGA.value())==0))loseFix();
+   if(!gps.speed.isUpdated())continue;
+   float speed=gps.speed.mps();
+   if(!gps.location.isValid() || gps.location.age()>500 || gps.hdop.age()>4000 ||
+      gps.hdop.hdop()>3 || gps.satellites.value()<4){loseFix();continue;}
+   uint32_t dt=now-lastFix;
+   if(dt>FIX_MS)loseFix();
+   pos={(int32_t)round(gps.location.lat()*1e7),(int32_t)round(gps.location.lng()*1e7),
+        int16_t(isfinite(altitude)?round(altitude):INT16_MIN),0};
+   fixed=true;sky.good();lastFix=now;
+   if(active){
+     if(back)navigate();else recordFix(dt,speed);
+     prevFix=pos;hasPrev=true;
+   }
+ }
+ if(fixed && now-lastFix>FIX_MS)loseFix();
+}
+uint8_t imu,mag;
+bool probe(int a){Wire.beginTransmission(a);return Wire.endTransmission()==0;}
+void reg(int a,int r,int v){Wire.beginTransmission(a);Wire.write(r);Wire.write(v);Wire.endTransmission();}
+bool fetch(int a,int r,uint8_t *b,int n){
+ Wire.beginTransmission(a);Wire.write(r);
+ if(Wire.endTransmission(false)||Wire.requestFrom(a,n)!=n)return false;
+ return Wire.readBytes(b,n)==n;
+}
+int ident(int a,int r){uint8_t v;return fetch(a,r,&v,1)?v:-1;}
+struct Calibration {float offset[3],gain[3];uint8_t chip;} cal;
+bool calibrating;
+float lo[3],hi[3];
+uint32_t started;
+void sensorsBegin(){
+ for(int a:{0x68,0x69})if(ident(a,117)==0x68)imu=a;
+ if(imu){reg(imu,107,0);delay(30);reg(imu,106,0);reg(imu,55,2);delay(10);}
+ for(int a=8;a<120;a++)if(probe(a))Serial.printf("I2C %02X\n",a);
+ if(ident(0x1e,10)=='H' && ident(0x1e,11)=='4' && ident(0x1e,12)=='3'){
+  mag=0x1e;reg(mag,0,0x70);reg(mag,1,0x20);reg(mag,2,0);
+ }else if(ident(13,13)==255){mag=13;reg(13,11,1);reg(13,9,0x15);}
+ baro=ident(119,208)==0x55 && bmp.begin(BMP085_STANDARD);
+ prefs.begin("hike",false);
+ prefs.getBytes("cal",&cal,sizeof cal);
+ calibrating=imu && mag && !digitalRead(MODE_PIN);
+ started=millis();
+ for(int i=0;i<3;i++){lo[i]=32768;hi[i]=-32768;}
+}
+void compass(){
+ heading=NAN;
+ uint8_t a[6],b[6];
+ if(!imu || !mag || !fetch(imu,59,a,6) || !fetch(mag,mag==13?0:3,b,6))return;
+ float acc[3],raw[3],g[3],m[3];
+ for(int i=0;i<3;i++){
+  acc[i]=int16_t(a[2*i]*256+a[2*i+1])/16384.f;
+  int k=mag==13?2*i:(i==1?4:i==2?2:0);
+  raw[i]=int16_t(mag==13?b[k+1]*256+b[k]:b[k]*256+b[k+1]);
+  if(mag==30 && raw[i]==-4096)return;
+  if(calibrating){lo[i]=min(lo[i],raw[i]);hi[i]=max(hi[i],raw[i]);}
+ }
+ if(calibrating){
+  if(now-started<30000)return;
+  calibrating=false;
+  Calibration c={}; c.chip=mag;
+  for(int i=0;i<3;i++){
+    if(hi[i]-lo[i]<200)return;
+    c.offset[i]=(hi[i]+lo[i])/2;c.gain[i]=2/(hi[i]-lo[i]);
+  }
+  cal=c;prefs.putBytes("cal",&cal,sizeof cal);return;
+ }
+ if(cal.chip!=mag)return;
+ for(int i=0;i<3;i++){
+  int j=abs(MAG_AXIS[i])-1;
+  g[i]=acc[abs(AXIS[i])-1]*(AXIS[i]<0?-1:1);
+  m[i]=(raw[j]-cal.offset[j])*cal.gain[j]*(MAG_AXIS[i]<0?-1:1);
+ }
+ float norm=sqrt(sq(g[0])+sq(g[1])+sq(g[2]));
+ if(norm<.8 || norm>1.2)return;
+ for(float &v:g)v/=norm;
+ if(fabs(g[0])>.95)return;
+ float dot=m[0]*g[0]+m[1]*g[1]+m[2]*g[2];
+ float x=m[0]-dot*g[0],y=m[1]*g[2]-m[2]*g[1];
+ if(hypot(x,y)>.06)heading=fmod(degrees(atan2(y,x))+DECLINATION+MOUNT+720,360);
+}
+void sample(){
+ unsigned mv=analogReadMilliVolts(BAT_PIN);
+ volts=mv?mv*BAT_GAIN/1000:NAN;
+ if(baro){
+  float z=bmp.readAltitude(QNH);
+  if(z>-600 && z<9500) altitude=isfinite(altitude)?altitude+(z-altitude)/FILTER_SEC:z;
+  else altitude=NAN;
+ }
+ Serial.printf("TFT_INIT=1 FS=%d ",FSYS.totalBytes()>0);
+ Serial.printf("MPU=%02X MAG=%02X BMP=%d NMEA=%lu fix=%d V=%.3f points=%u\n",imu,mag,baro,gps.charsProcessed(),fixed,volts,st.n);
+}
+
+#else
+bool calibrating;
+#endif
+bool finish(bool removeDraft){
+ if(!removeDraft && !snapshot(saved)){flashErr=true;return false;}
+ if(FSYS.exists(draft)&&!FSYS.remove(draft)){flashErr=true;return false;}
+ dirty=flashErr=false;page=0;resetLeg();return true;
+}
+#include "controls.h"
+#include "screens.h"
+
+#ifndef HOST_TEST
+#include "panel.h"
+bool mounted;
+void setup(){
+ Serial.begin(115200);
+ Serial1.setRxBufferSize(4096);
+ searchStart=millis();
+ Serial1.begin(BAUD,SERIAL_8N1,GPS_RX,-1);
+ pinMode(MODE_PIN,INPUT_PULLUP);pinMode(ACTION_PIN,INPUT_PULLUP);
+ analogSetPinAttenuation(BAT_PIN,ADC_11db);
+ Wire.begin(SDA_PIN,SCL_PIN,400000);Wire.setTimeOut(12);
+ beginPanel();
+ sensorsBegin();
+ mounted=FSYS.begin(false);
+ flashErr=!mounted || !loadTrack(draft);
+}
+void loop(){
+ static uint32_t ui=0,sense=0;
+ now=millis();readGPS();
+ if(mounted)buttons();
+ if(dirty && now-lastSave>=SAVE_MS)checkpoint();
+ if(now-sense>=1000){sense=now;sample();}
+ if(now-ui>=200){
+  ui=now;compass();
+  if(nextRow==240){draw();nextRow=0;}
+ }
+ sendStripe();
+ delay(1);
+}
+
+#endif

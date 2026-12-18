@@ -1,0 +1,12 @@
+.pio/
+.vscode/
+__pycache__/
+*.pyc
+*.log
+*.bin
+.env
+/frames.raw
+/host.o
+/test-ui.exe
+/test-ui.pdb
+/tools/fixtures.inc

@@ -1,0 +1,183 @@
+# HikingGPS · ESP32-C3 SuperMini
+
+A two-button hiking GPS that records a trail, plots elevation and guides you back along the same route. It runs offline on a 4 MB ESP32-C3 SuperMini with a 240 × 240 ST7789 SPI panel, a NEO-6M receiver and a GY-87 sensor board.
+
+[Wiring](#wiring) · [Build and flash](#build-and-flash) · [Controls](#controls) · [Screens](#screens) · [Calibration](#calibration) · [Bench tests](#bench-tests)
+
+![Six monochrome views showing recording, navigation, compass, track, elevation and route confirmation](docs/preview.png)
+
+*Design reference. The live firmware uses sensor readings, a voltage readout and a separate confirmation for deleting a draft. The screen captures below use simulated data.*
+
+## First hike
+
+1. Go outdoors with a clear view of the sky. Wait for **READY**. If the screen says **NO NMEA**, check receiver power and the TX wire to GPIO6.
+2. Tap **ACTION** to start. The first accepted position becomes the trailhead. Tap again to pause or resume.
+3. From the dashboard, tap **MODE** twice to open the map. Hold **ACTION** for 0.8 seconds and release to change the scale.
+4. Double-tap **ACTION** to finish. Confirm **SAVE**, then choose **RETURN** to retrace the route or **NEW** to prepare another recording.
+
+> **Test status** — The ST7789 build and host tests cover software only. Check wiring, panel offsets, buttons, GPS, sensors, power and storage on hardware before field use.
+
+## Wiring
+
+**Provisional TFT pins.** Verify these against your modified module with exposed CS. The old [OLED drawing](docs/Wiring.png) is retained for historical reference only. Use the table below for this build. GPIO20/21 are repurposed from UART0. The debug console uses USB CDC. RST assumes a shared reset signal and BL assumes external backlight control. Set dedicated pins in src/config.h if your module requires them.
+
+### Signal connections
+
+```mermaid
+flowchart LR
+    GPS["GY-GPS6MV2 · NEO-6M"] -->|"TX to GPIO6 · 9600 8N1"| ESP["ESP32-C3 SuperMini"]
+    ESP ---|"GPIO4 SDA · GPIO5 SCL"| BUS["Shared I2C bus"]
+    ESP ---|"SPI 7 / 10 · DC 20 · CS 21 tentative"| TFT["ST7789 240 x 240"]
+    BUS ---|"SDA · SCL"| GY["GY-87 · MPU6050 / MAG / BMP180"]
+    ESP ---|"GPIO1"| MODE["MODE · normally open"]
+    ESP ---|"GPIO3"| ACT["ACTION · normally open"]
+    MODE --- GND["System GND"]
+    ACT --- GND
+    ESP ---|"GND"| GND
+```
+
+| Module | Signal | Connection |
+| --- | --- | --- |
+| GY-87 | SDA / SCL | GPIO4 / GPIO5, with pull-ups to 3.3 V only |
+| ST7789 | SCL / SDA (SPI) | GPIO7 SCLK / GPIO10 MOSI |
+| ST7789 | DC / CS | GPIO20 / GPIO21 |
+| ST7789 | RST / BL | Both configured as -1, no software drive |
+| ST7789 | VCC / GND | Verify module supply and backlight requirements, common ground |
+| GY-87 | Supply / GND | Verified 3.3 V input or rated regulated VIN / system GND |
+| GY-GPS6MV2 | TX / RX | TX to GPIO6 at 3.3 V logic. Leave RX open |
+| GY-GPS6MV2 | Supply / GND | Verified 3.3 V input or rated regulated VIN / system GND |
+| MODE / ACTION | Normally open contacts | GPIO1 / GPIO3 to GND. Both use internal pull-ups |
+| Battery monitor | R1 and R2 midpoint | GPIO0, ADC1 channel 0 |
+| SX1308 | OUT+ / OUT− | SuperMini 5V or VBUS / GND, after adjustment |
+
+Check the current budget and breakout input ratings. Use 5 V only on a verified 5 V input with an onboard regulator. Check idle SDA, SCL and GPS TX levels before connecting GPIOs. Use level translation if needed. Avoid external JTAG on the shared pins. See the [SuperMini pinout](https://www.espboards.dev/esp32/esp32-c3-super-mini/), [Espressif GPIO table](https://docs.espressif.com/projects/esp-idf/en/release-v5.1/esp32c3/api-reference/peripherals/gpio.html) and [ADC reference](https://docs.espressif.com/projects/arduino-esp32/en/latest/api/adc.html).
+
+### Power and battery sensing
+
+```mermaid
+flowchart LR
+    USB["USB-C charging input"] --> TP["TP4056 with cell protection"]
+    BAT["Single 18650 cell"] ---|"Cell + to B+ · cell − to B−"| TP
+    TP -->|"OUT+"| SW["S1 · latching switch"]
+    SW -->|"Switched cell +"| BOOST["SX1308 IN+"]
+    BOOST -->|"OUT+ · adjusted to 5.00 V"| ESP["SuperMini 5V / VBUS"]
+    SW --> R1["R1 · 100 kΩ"]
+    R1 --- ADC["GPIO0 · ADC"]
+    ADC --- R2["R2 · 100 kΩ"]
+    ADC --- C["Optional 100 nF"]
+    TP ---|"OUT−"| G["System GND"]
+    R2 --- G
+    C --- G
+    G ---|"IN− and OUT−"| BOOST
+    G ---|"GND"| ESP
+```
+
+- Use a [protected TP4056 module](https://make.epfl.ch/storage/media/1242/Module_charge_TP4056.pdf#page=5) with separate B and OUT pads. Verify polarity, protection and the cell's permitted charging current. The selected charger is rated at 1 A. Connect the cell only to B+ and B−. **Do not bridge B− to system GND.**
+- The drawing places S1 in the protected positive lead, before both loads. Choose a switch rated for the converter's input current. Turn it off when charging. The TP4056 board has no dedicated power path for simultaneous charging and operation.
+- With the ESP disconnected, set the [SX1308](https://manuals.plus/ae/32368739605) to **5.00 V** using a meter. Recheck under a test load. Disconnect external 5 V before powering the ESP through its own USB port. Keep the two 5 V sources isolated.
+- If you already use the original two-pole switch, use one pole between boost OUT+ and the ESP 5V pin and the other between TP4056 OUT+ and R1. Feed boost IN+ directly from TP4056 OUT+. This leaves the converter powered when the ESP is off. Disconnect the converter for charging. Both layouts use the same firmware.
+- R1 and R2 halve the cell voltage. At 4.20 V, expect 2.10 V at GPIO0. Place the optional capacitor from the midpoint to ground. Starting from a gain of 2, set `BAT_GAIN` to twice the meter reading divided by the displayed voltage. Ignore battery readings if the divider is absent.
+- Place the antenna facing the sky. Keep the magnetometer away from the battery, power wiring, magnets and converter.
+
+## Build and flash
+
+Use PlatformIO Core with the Arduino framework. The [project configuration](platformio.ini) targets the 4 MB ESP32-C3 with native USB CDC. Edit [config.h](src/config.h) before building if your wiring differs.
+
+```sh
+pio run
+pio run -t upload
+pio device monitor -b 115200
+```
+
+Use `--upload-port COM5` with the actual board port if autodetection fails. To enter the bootloader manually, hold BOOT, press and release RESET, then release BOOT. Reset after uploading.
+
+The firmware mounts LittleFS without formatting. If FS=0, check the partition layout and preserve existing data before recovery.
+
+Built with Espressif32 6.10.0, Arduino-ESP32 2.0.17, Adafruit ST7735 and ST7789 1.12.0, BMP085 Library 1.2.4 and TinyGPSPlus 1.1.0.
+
+[ST7789 rendering and tests](docs/ST7789.md) · [2×2 overview](docs/ST7789.png) · [Additional states](docs/states.png)
+
+## Controls
+
+![MODE and ACTION button guide, including screen order, zoom and confirmation](Buttons.png)
+
+| Gesture | During a hike | In a menu |
+| --- | --- | --- |
+| Tap MODE | Cycle through dashboard, compass, map, elevation and GPS status | Change the selection |
+| Hold MODE for 0.8 s | Start or end return navigation | Cancel STOP TRACK or go back from DELETE? |
+| Tap ACTION | Start, pause or resume | Confirm the selection |
+| Double-tap ACTION within 300 ms | Open STOP TRACK or end return navigation | Use single taps to confirm |
+| Hold ACTION for 0.8 s on the map | Change the zoom level without pausing | — |
+
+The firmware debounces switches for 30 ms. A single ACTION takes effect after the 300 ms double-tap window. Allow more than 300 ms between confirmations.
+
+**SAVE replaces the previously saved route.** Choose RETURN to follow it back or NEW to return to READY. DELETE affects only the draft and requires a second confirmation. CANCEL is selected by default. Holding MODE on STOP TRACK restores the previous recording or pause state.
+
+![Start, pause, stop, delete confirmation and saved route choices](docs/controls.png)
+
+## Screens
+
+### Recording and return
+
+The dashboard displays distance, moving time and barometric altitude. The first accepted fix anchors the route. While moving, the recorder adds a point at 10 m or after 15 seconds with at least 4 m of displacement. The speed filter can undercount very slow walking. Distance is the sum of recorded segments, so a short tail before pausing may be missing.
+
+Return mode targets the recorded points in reverse order. The arrow shows the direction to the next point. HEADING shows device orientation. HOME DIST measures straight-line distance to the start. GAP gives the direct distance to the next recorded endpoint across a break. With **N UP**, the arrow is relative to north and NEXT BRG gives the target bearing. With a calibrated compass, the top of the case is forward. A waypoint counts within 10 m or when the segment between nearby fixes crosses its radius. **ARRIVED** requires three consecutive fixes within 15 m of the start after the intermediate targets.
+
+### Compass and elevation
+
+The compass uses the accelerometer for tilt compensation. The heading requires correct sensor axes, calibration and local declination. Elevation plots barometric height in point order. The firmware smooths readings over roughly seven seconds and accumulates ascent and descent in increments of at least 3 m.
+
+### Trail map
+
+![Five map widths and a return route with a dashed completed section](docs/Zoom.png)
+
+North is up. **AUTO** fits the route and current position. Fixed widths of 50 m, 200 m, 500 m and 1 km center the view on the current fix. The scale bar has its own distance label. The zoom setting persists across screen changes until reset.
+
+- A square marks the start and a flag marks the end. A triangle shows position and compass heading. A circle with a center dot indicates position without a heading.
+- During return, the solid line shows the remaining trail. The dashed section shows points already passed. HOME is the straight-line distance to the start.
+- With NO FIX, the marker disappears. Hold ACTION to return to AUTO. Pauses and lost fixes create gaps. Navigation across gaps gives a direct bearing only. The display has no terrain, roads or obstacle data.
+
+### GPS acquisition and satellite status
+
+![Search, satellite indicator, 3D fix and loss of position](docs/Satellites.png)
+
+On a fresh start without a draft, GPS SEARCH waits for three consecutive accepted fixes. You can browse other pages or arm recording while waiting. The NEO-6M must send GPRMC and GPGGA at 9600 baud, 8N1. Enable GPGSA and GPGSV for the full diagnostic view.
+
+- **NO NMEA** means the receiver has sent no recent valid GP sentences. **NO FIX** hides coordinates and guidance. The firmware rejects fewer than four satellites or HDOP above 3. A silent receiver triggers a timeout after 2.6 seconds.
+- The header shows satellites used. Four, three, two or one bars correspond to HDOP up to 1, 1.5, 2 or 3 respectively. This measures satellite geometry and cannot guarantee position accuracy.
+- GPS STATUS shows used and visible satellites, fix type from GSA, GPS altitude from GGA and coordinates in decimal degrees. Without fresh GSA data it shows FIX without a dimension. The signal plot follows GSV order and scales C/N0 to 50 dB-Hz. A baseline tick indicates a missing or weak signal. NO GSV means there is no recent complete cycle.
+
+## Storage and recovery
+
+LittleFS holds one saved route and one draft, each limited to 4,096 points. FULL stops recording. The recorder writes a versioned snapshot with CRC32 at the first point, on pause and about every 60 seconds when data changes. Recovery opens the draft paused. Up to the last minute of movement can be lost. If FS ERR or FLASH ERROR appears, check storage before relying on a save.
+
+## Calibration
+
+1. Check the serial log. Expected addresses are MPU6050 at 0x68 or 0x69, HMC5883L at 0x1E or a compatible QMC5883L at 0x0D, and BMP180 at 0x77. The firmware enables MPU6050 bypass. Check the actual chips and AUX connections if the magnetometer is missing. A QMC ID of 0xFF alone does not uniquely identify the chip.
+2. In [config.h](src/config.h), map AXIS and MAG_AXIS to forward, left and up using signed X, Y and Z indices 1, 2 and 3. Set DECLINATION to the local value in degrees, east positive. MOUNT adds a mounting correction. Set QNH in pascals using local sea-level pressure. Rebuild after changes.
+3. Hold MODE during reset. Release it when CALIBRATE appears. Rotate the assembled unit slowly around all three axes for 30 seconds. A successful calibration saves offsets and gains in NVS. A failed attempt retains the previous calibration.
+4. Check the four cardinal directions level and tilted about 30 degrees. Repeat after a reset and with the converter running. Compare voltage under load with a meter.
+
+## Bench tests
+
+| Test | Expected result |
+| --- | --- |
+| USB startup | TFT_INIT=1 (initialization attempted), FS=1, increasing NMEA count with the receiver connected. Zero MPU, MAG or BMP flags require investigation |
+| Stationary test and 100 m walk | Minimal drift over two stationary minutes, then a growing track on the measured walk |
+| Pause and move 30 m | No paused time or displacement added on resume |
+| Save, reboot and return | Saved route available after reset. Discarding a later draft preserves it |
+| Disconnect only GPS TX | NO FIX within 2.6 seconds plus a frame. Guidance resumes after valid input |
+| Interrupt power after 70 seconds of walking | Draft reopens paused at the last successful checkpoint |
+| Stairs and 20-second stops | Profile follows the height change. Verify both ascent and descent |
+| Long route | Check button response and UART reception while writing flash. Test FULL with a small LIMIT on empty test storage |
+
+### Simulate GPS input
+
+Run `python simulate.py` to validate the generated sentences without a board. This checks the test data only.
+
+For a serial test, disconnect receiver TX. Connect a separate 3.3 V USB-UART adapter's TX to GPIO6 and its GND to system GND. Leave adapter power disconnected. Install pyserial and run `python simulate.py COM7` with the adapter port. Start recording at READY during the first ten seconds. The 250-second scenario moves 100 m north, waits 30 seconds and returns. Hold MODE at the prompt. Expect NO FIX from seconds 175 through 180, followed by recovery and ARRIVED near the start.
+
+## Source layout
+
+[Main firmware](src/main.cpp) · [Settings](src/config.h) · [Button state machine](src/controls.h) · [Menus](src/screens.h) · [Trail projection](src/trail_map.h) · [NMEA parser](src/sky.h) · [Satellite display](src/sat_ui.h) · [Simulator](simulate.py)
+
