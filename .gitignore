@@ -10,3 +10,7 @@ __pycache__/
 /test-ui.exe
 /test-ui.pdb
 /tools/fixtures.inc
+/status_frames.raw
+/status-preview
+/status-preview.exe
+/test-ui

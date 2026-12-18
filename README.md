@@ -15,7 +15,7 @@ A two-button hiking GPS that records a trail, plots elevation and guides you bac
 3. From the dashboard, tap **MODE** twice to open the map. Hold **ACTION** for 0.8 seconds and release to change the scale.
 4. Double-tap **ACTION** to finish. Confirm **SAVE**, then choose **RETURN** to retrace the route or **NEW** to prepare another recording.
 
-> **Test status** — The unified status UI passes host tests, including pixel-for-pixel status alignment, screen margins, SPI stripe conversion and deterministic redraw. The updated sources still require a fresh ESP32-C3 build and hardware verification. Check wiring, panel offsets, buttons, GPS, sensors, power and storage before field use.
+> **Bench build** — The ESP32-C3 release build and both host suites passed. Physical ST7789 operation, sensor readings and field navigation remain unverified.
 
 ## Wiring
 
@@ -93,11 +93,26 @@ Use `--upload-port COM5` with the actual board port if autodetection fails. To e
 
 The firmware mounts LittleFS without formatting. If FS=0, check the partition layout and preserve existing data before recovery.
 
-The previous firmware build used Espressif32 6.10.0, Arduino-ESP32 2.0.17, Adafruit ST7735 and ST7789 1.12.0, BMP085 Library 1.2.4 and TinyGPSPlus 1.1.0.
+This build used Espressif32 6.10.0, Arduino-ESP32 2.0.17, Adafruit ST7735 and ST7789 1.12.0, BMP085 Library 1.2.4 and TinyGPSPlus 1.1.0.
 
-> **Build from source.** The committed `bin/firmware.bin` is from before the unified status UI. Do not flash it expecting the new interface. Build the current `main` branch; PlatformIO generates `.pio/build/c3/firmware.bin`. The committed `SHA256.txt` and previous comparison gallery have not yet been regenerated for this revision.
+### Verified ESP32-C3 build
 
-[Unified UI and host tests](docs/StatusUI.md) · [Original ST7789 build and rendering notes](docs/ST7789.md)
+Built from [b335dc1](https://github.com/Ivandiadze/HikingGPS-ST7789/commit/b335dc1) with `pio run -e c3` and LIMIT=4096. Both host suites passed. The full gallery covers 59 cases and the shared status suite covers 12 scenarios. The offline simulator verified 1,250 NMEA sentences, including six invalid fixes.
+
+| Resource | Used | Budget | Usage |
+| --- | ---: | ---: | ---: |
+| Static RAM | 75,972 B | 327,680 B | 23.2% |
+| Application flash | 501,822 B | 1,310,720 B | 38.3% |
+
+[Download the application image](bin/firmware.bin) · [SHA-256 manifest](SHA256.txt)
+
+`d5c206e054faf17c9432badf39843b9387b342ead4d8db37ac8ab30773bdf39d`
+
+The application image matches the PlatformIO output byte for byte. esptool validated its checksum and embedded hash. Use PlatformIO for the first upload to a blank board so the bootloader and partition table are included. Preserve existing LittleFS data.
+
+Before testing, confirm SCLK 7, MOSI 10, DC 20 and exposed CS 21. RST and BL have no GPIO drive. Check the reset and backlight wiring separately. With rotation 0 and no extra offsets, verify all four margins, black background and white text. Cycle through all five pages and check for clipping, flicker or stalled GPS input. See [bench tests](#bench-tests).
+
+[Unified UI and host tests](docs/StatusUI.md) · [Rendering notes](docs/ST7789.md) · [59 frames](docs/screens) · [Offline viewer](docs/Viewer.html) · [GPS screens](docs/Satellites.png)
 
 ## Controls
 
@@ -115,7 +130,7 @@ The firmware debounces switches for 30 ms. A single ACTION takes effect after th
 
 **SAVE replaces the previously saved route.** Choose RETURN to follow it back or NEW to return to READY. DELETE affects only the draft and requires a second confirmation. CANCEL is selected by default. Holding MODE on STOP TRACK restores the previous recording or pause state.
 
-[Original control-state gallery (previous visual style)](docs/controls.png)
+[Control states](docs/controls.png)
 
 ## Screens
 
@@ -147,7 +162,7 @@ The compass uses the accelerometer for tilt compensation. The heading requires c
 
 ### Trail map
 
-[Map zoom examples (previous visual style)](docs/Zoom.png)
+[Map zoom examples](docs/Zoom.png)
 
 North is up. **AUTO** fits the route and current position. Fixed widths of 50 m, 200 m, 500 m and 1 km center the view on the current fix. The scale bar has its own distance label. The zoom setting persists across screen changes until reset.
 
