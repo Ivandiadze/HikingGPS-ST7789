@@ -7,13 +7,6 @@ int percent=-1;
 #else
 constexpr int percent=-1; // No validated charge curve.
 #endif
-void battery(int x,int y,int r,int b){
- option(x,y,r-3,b,false);box(r-2,y+(b-y)/3,3,(b-y)/3);
- for(int i=0;i<4;i++)if(percent>=25*(i+1)-10){
-  int w=(r-x-8)/4;
-  box(x+4+i*w,y+4,w-2,b-y-7);
- }
-}
 const char *field_volts(){return isfinite(volts)&&volts>0?fmt("%.2f V",volts):"--";}
 const char *field_battery(){return percent>=0?fmt("%d%%",percent):field_volts();}
 const char *field_elev(){return isfinite(altitude)?fmt("%.0f m",altitude):"--";}
@@ -91,6 +84,7 @@ void profile(){
   px=x;py=y;
  }
 }
+#include "status_ui.h"
 #include "views.h"
 void renderPage(){
  memset(frame,0,sizeof frame);
@@ -124,20 +118,13 @@ void renderPage(){
   return st.n==LIMIT?view_full():view_paused();
  }
  if(!fixed)return view_rec_wait();
- if(percent>=0)return view_dashboard();
- return sky.gga()?view_rec_signal():view_recording();
+ return view_dashboard();
 }
 
 void draw(){
  renderPage();
  // Keep a failed checkpoint visible even when the user changes pages.
  if(flashErr&&menu==NORMAL&&!(page==2&&st.n&&(!zoomLevel||fixed)&&!arrived&&!calibrating)){
-  if(page||calibrating||arrived){
-   box(8,8,224,42,false);
-   textBox(8,8,231,49,21,100,1,"FLASH ERROR");
-  }else{
-   box(149,8,83,40,false);
-   textBox(151,10,230,43,16,100,2,"FS ERR");
-  }
+  statusTitle("FLASH ERROR");
  }
 }
