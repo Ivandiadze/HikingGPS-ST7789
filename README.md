@@ -1,12 +1,12 @@
-# HikingGPS · ESP32-C3 SuperMini
+# HikingGPS · ESP32-C3 SuperMini / ST7789
 
 A two-button hiking GPS that records a trail, plots elevation and guides you back along the same route. It runs offline on a 4 MB ESP32-C3 SuperMini with a 240 × 240 ST7789 SPI panel, a NEO-6M receiver and a GY-87 sensor board.
 
 [Wiring](#wiring) · [Build and flash](#build-and-flash) · [Controls](#controls) · [Screens](#screens) · [Calibration](#calibration) · [Bench tests](#bench-tests)
 
-![Six monochrome views showing recording, navigation, compass, track, elevation and route confirmation](docs/preview.png)
+![Current ST7789 interface: recording, return, trail map, compass, elevation and GPS status](docs/StatusUI-preview.png)
 
-*Design reference. The live firmware uses sensor readings, a voltage readout and a separate confirmation for deleting a draft. The screen captures below use simulated data.*
+*Actual 240 × 240 monochrome frames rendered by the C++ firmware on a host with simulated data. The same two-row status panel is used throughout the interface.*
 
 ## First hike
 
@@ -15,7 +15,7 @@ A two-button hiking GPS that records a trail, plots elevation and guides you bac
 3. From the dashboard, tap **MODE** twice to open the map. Hold **ACTION** for 0.8 seconds and release to change the scale.
 4. Double-tap **ACTION** to finish. Confirm **SAVE**, then choose **RETURN** to retrace the route or **NEW** to prepare another recording.
 
-> **Test status** — The ST7789 build and host tests cover software only. Check wiring, panel offsets, buttons, GPS, sensors, power and storage on hardware before field use.
+> **Test status** — The unified status UI passes host tests, including pixel-for-pixel status alignment, screen margins, SPI stripe conversion and deterministic redraw. The updated sources still require a fresh ESP32-C3 build and hardware verification. Check wiring, panel offsets, buttons, GPS, sensors, power and storage before field use.
 
 ## Wiring
 
@@ -84,8 +84,8 @@ flowchart LR
 Use PlatformIO Core with the Arduino framework. The [project configuration](platformio.ini) targets the 4 MB ESP32-C3 with native USB CDC. Edit [config.h](src/config.h) before building if your wiring differs.
 
 ```sh
-pio run
-pio run -t upload
+pio run -e c3
+pio run -e c3 -t upload
 pio device monitor -b 115200
 ```
 
@@ -93,9 +93,11 @@ Use `--upload-port COM5` with the actual board port if autodetection fails. To e
 
 The firmware mounts LittleFS without formatting. If FS=0, check the partition layout and preserve existing data before recovery.
 
-Built with Espressif32 6.10.0, Arduino-ESP32 2.0.17, Adafruit ST7735 and ST7789 1.12.0, BMP085 Library 1.2.4 and TinyGPSPlus 1.1.0.
+The previous firmware build used Espressif32 6.10.0, Arduino-ESP32 2.0.17, Adafruit ST7735 and ST7789 1.12.0, BMP085 Library 1.2.4 and TinyGPSPlus 1.1.0.
 
-[ST7789 rendering and tests](docs/ST7789.md) · [2×2 overview](docs/ST7789.png) · [Additional states](docs/states.png)
+> **Build from source.** The committed `bin/firmware.bin` is from before the unified status UI. Do not flash it expecting the new interface. Build the current `main` branch; PlatformIO generates `.pio/build/c3/firmware.bin`. The committed `SHA256.txt` and previous comparison gallery have not yet been regenerated for this revision.
+
+[Unified UI and host tests](docs/StatusUI.md) · [Original ST7789 build and rendering notes](docs/ST7789.md)
 
 ## Controls
 
@@ -113,9 +115,25 @@ The firmware debounces switches for 30 ms. A single ACTION takes effect after th
 
 **SAVE replaces the previously saved route.** Choose RETURN to follow it back or NEW to return to READY. DELETE affects only the draft and requires a second confirmation. CANCEL is selected by default. Holding MODE on STOP TRACK restores the previous recording or pause state.
 
-![Start, pause, stop, delete confirmation and saved route choices](docs/controls.png)
+[Original control-state gallery (previous visual style)](docs/controls.png)
 
 ## Screens
+
+### Unified status panel
+
+All screens share the same two-row header, including the GPS search, paused, return and confirmation states. Icons are drawn with the same monochrome pixel style and consistent padding; the status panel does not require an additional framebuffer.
+
+| Indicator | Meaning |
+| --- | --- |
+| Screen title / REC dot | Current view; the filled dot marks recording mode |
+| Battery icon + voltage | Measured cell voltage, for example `4.08 V`. The +/− marks indicate a voltage readout, not a charge percentage. `--` means a reading is unavailable. A missing divider cannot reliably be detected by software. |
+| Satellite icon + `3D 09` | GPS fix type and number of satellites used; `2D`, `FIX`, `NO FIX` and `--` reflect available or missing data |
+| Four quality bars | HDOP-based satellite geometry indicator; not radio signal strength |
+| Clock + `02:46` | Moving time for the trip (HH:MM), not local time or GPS UTC. GPS SEARCH also has its own search timer. |
+
+A failed checkpoint displays **FLASH ERROR** in the header without moving the battery, GPS or clock indicators. The dashboard retains its larger elapsed-time value for easy reading while hiking.
+
+![Current UI states: GPS search, lost fix, pause, ready, 2D fix and stop track](docs/StatusUI-states.png)
 
 ### Recording and return
 
@@ -125,11 +143,11 @@ Return mode targets the recorded points in reverse order. The arrow shows the di
 
 ### Compass and elevation
 
-The compass uses the accelerometer for tilt compensation. The heading requires correct sensor axes, calibration and local declination. Elevation plots barometric height in point order. The firmware smooths readings over roughly seven seconds and accumulates ascent and descent in increments of at least 3 m.
+The compass uses the accelerometer for tilt compensation. The heading requires correct sensor axes, calibration and local declination. Ascent and descent appear in the right column; moving time remains in the shared header. Elevation plots barometric height in point order, with the current altitude above the profile. The firmware smooths readings over roughly seven seconds and accumulates ascent and descent in increments of at least 3 m.
 
 ### Trail map
 
-![Five map widths and a return route with a dashed completed section](docs/Zoom.png)
+[Map zoom examples (previous visual style)](docs/Zoom.png)
 
 North is up. **AUTO** fits the route and current position. Fixed widths of 50 m, 200 m, 500 m and 1 km center the view on the current fix. The scale bar has its own distance label. The zoom setting persists across screen changes until reset.
 
@@ -139,12 +157,12 @@ North is up. **AUTO** fits the route and current position. Fixed widths of 50 m,
 
 ### GPS acquisition and satellite status
 
-![Search, satellite indicator, 3D fix and loss of position](docs/Satellites.png)
+See the current GPS STATUS and GPS SEARCH examples above for the shared header, individual satellite bars and loss-of-fix states.
 
 On a fresh start without a draft, GPS SEARCH waits for three consecutive accepted fixes. You can browse other pages or arm recording while waiting. The NEO-6M must send GPRMC and GPGGA at 9600 baud, 8N1. Enable GPGSA and GPGSV for the full diagnostic view.
 
 - **NO NMEA** means the receiver has sent no recent valid GP sentences. **NO FIX** hides coordinates and guidance. The firmware rejects fewer than four satellites or HDOP above 3. A silent receiver triggers a timeout after 2.6 seconds.
-- The header shows satellites used. Four, three, two or one bars correspond to HDOP up to 1, 1.5, 2 or 3 respectively. This measures satellite geometry and cannot guarantee position accuracy.
+- The shared header shows fix type, satellites used, and HDOP quality bars on every page. Four, three, two or one bars correspond to HDOP up to 1, 1.5, 2 or 3 respectively. With no valid geometry, the bars remain at their baseline. This measures satellite geometry, not RF signal strength, and cannot guarantee position accuracy.
 - GPS STATUS shows used and visible satellites, fix type from GSA, GPS altitude from GGA and coordinates in decimal degrees. Without fresh GSA data it shows FIX without a dimension. The signal plot follows GSV order and scales C/N0 to 50 dB-Hz. A baseline tick indicates a missing or weak signal. NO GSV means there is no recent complete cycle.
 
 ## Storage and recovery
@@ -171,6 +189,18 @@ LittleFS holds one saved route and one draft, each limited to 4,096 points. FULL
 | Stairs and 20-second stops | Profile follows the height change. Verify both ascent and descent |
 | Long route | Check button response and UART reception while writing flash. Test FULL with a small LIMIT on empty test storage |
 
+### Host UI verification
+
+Run the actual C++ renderer on a desktop with a C++11 compiler. Install Pillow to regenerate the two preview sheets.
+
+```sh
+g++ -std=c++11 -O1 tools/status_preview.cpp -o status-preview
+./status-preview
+python3 tools/status_gallery.py
+```
+
+The 12 simulated states test shared status pixels across the six main views, screen margins, SPI stripe conversion and reproducible redraws, in addition to the controls, storage and navigation host checks. These tests do not replace flashing and bench testing.
+
 ### Simulate GPS input
 
 Run `python simulate.py` to validate the generated sentences without a board. This checks the test data only.
@@ -179,5 +209,5 @@ For a serial test, disconnect receiver TX. Connect a separate 3.3 V USB-UART ada
 
 ## Source layout
 
-[Main firmware](src/main.cpp) · [Settings](src/config.h) · [Button state machine](src/controls.h) · [Menus](src/screens.h) · [Trail projection](src/trail_map.h) · [NMEA parser](src/sky.h) · [Satellite display](src/sat_ui.h) · [Simulator](simulate.py)
+[Main firmware](src/main.cpp) · [Settings](src/config.h) · [Button state machine](src/controls.h) · [Screen selection](src/screens.h) · [Shared status UI](src/status_ui.h) · [Screen views](src/views.h) · [Monochrome drawing](src/mono.h) · [Trail projection](src/trail_map.h) · [NMEA parser](src/sky.h) · [Satellite display](src/sat_ui.h) · [Host UI test](tools/status_preview.cpp) · [Simulator](simulate.py)
 
