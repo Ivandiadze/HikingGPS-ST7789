@@ -190,6 +190,7 @@ void setupCase(int n){
  case 57:st.dist=123450;st.ms=360000000;altitude=-120;percent=100;break;
  }
 }
+#ifndef STATUS_PREVIEW
 #include "fixtures.inc"
 int main(){
  checks();
@@ -212,3 +213,5 @@ int main(){
  }
  fclose(file);
 }
+
+#endif // STATUS_PREVIEW
