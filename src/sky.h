@@ -26,9 +26,15 @@ struct Sky {
   for(char *p=line+1;p<end;p++)sum^=*p;
   if(sum!=strtol(end+1,nullptr,16))return;
   *end=0;
-  char* fields[24];int size=0;
-  char *p=line+1;
-  while(p&&size<24)fields[size++]=strsep(&p,",");
+  // Preserve every empty field, including a missing final GSV C/N0.
+  // Never add a null token to the field array on embedded libc.
+  char* fields[24]={line+1};int size=1;
+  for(char* p=line+1;*p;p++){
+   if(*p!=',')continue;
+   if(size>=24)return;
+   *p=0;
+   fields[size++]=p+1;
+  }
   if(strncmp(fields[0],"GP",2))return;
   received=true;lastNmea=now;
   if(!strcmp(fields[0],"GPGGA")&&size>=11){
@@ -45,7 +51,9 @@ struct Sky {
    int base=4*(part-1);
    for(int i=0;i<4 && base+i<sv;i++){
     if(size<=7+4*i){next=0;return;}
-    stage[base+i]=constrain(atoi(fields[7+4*i]),0,99);
+    const char* signal=fields[7+4*i];
+    int level=*signal?atoi(signal):0;
+    stage[base+i]=constrain(level,0,99);
    }
    next++;
    if(part==pages){

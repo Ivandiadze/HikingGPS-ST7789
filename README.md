@@ -130,11 +130,11 @@ Built for the stock seven-pin panel with `pio run -e c3` and LIMIT=4096. All fou
 | Resource | Used | Budget | Usage |
 | --- | ---: | ---: | ---: |
 | Static RAM | 76,036 B | 327,680 B | 23.2% |
-| Application flash | 504,682 B | 1,310,720 B | 38.5% |
+| Application flash | 504,876 B | 1,310,720 B | 38.5% |
 
 [Download the application image](bin/firmware.bin) · [SHA-256 manifest](SHA256.txt)
 
-`190697a8407dc55e9c3ceadefbea815f9ccc348a13de2edab5e61a59d6ded82e`
+`fbec7815e11aebde580d44177ac85279f3f6809cd80b1018f00029e3b87e71c9`
 
 The application image matches the PlatformIO output byte for byte. esptool validated its checksum and embedded hash. Use PlatformIO for the first upload to a blank board so the bootloader and partition table are included. Preserve existing LittleFS data.
 
@@ -226,6 +226,10 @@ LittleFS holds one saved route and one draft, each limited to 4,096 points. FULL
 2. In [config.h](src/config.h), map AXIS and MAG_AXIS to forward, left and up using signed X, Y and Z indices 1, 2 and 3. Set DECLINATION to the local value in degrees, east positive. MOUNT adds a mounting correction. Set QNH in pascals using local sea-level pressure. Rebuild after changes.
 3. Hold MODE during reset. Release it when CALIBRATE appears. Rotate the assembled unit slowly around all three axes for 30 seconds. A successful calibration saves offsets and gains in NVS. A failed attempt retains the previous calibration.
 4. Check the four cardinal directions level and tilted about 30 degrees. Repeat after a reset and with the converter running. Compare voltage under load with a meter.
+
+## GPS diagnostics
+
+The USB log reports uptime in seconds (UP), satellites in view (SKY), satellites used (USED), HDOP and GSA fix mode (MODE). A stale field reads -1. MODE=1 with USED=0 means the receiver has no position solution. Empty satellite signal fields in GSV are displayed at baseline. The host tests include an empty final field and truncated satellite records.
 
 ## Bench tests
 

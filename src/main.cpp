@@ -210,6 +210,8 @@ void sample(){
   if(z>-600 && z<9500) altitude=isfinite(altitude)?altitude+(z-altitude)/FILTER_SEC:z;
   else altitude=NAN;
  }
+ Serial.printf("UP=%lu SKY=%d USED=%d HDOP=%.2f MODE=%d ",now/1000,sky.view()?sky.visible:-1,
+               sky.gga()?sky.used:-1,sky.gga()?sky.hdop:-1.f,sky.gotGsa&&sky.fresh(sky.lastGsa)?sky.mode:-1);
  Serial.printf("TFT_INIT=1 FS=%d ",FSYS.totalBytes()>0);
  Serial.printf("GYRO=%s HDG=%.1f ",!gyroEnabled?"OFF":!gyroOK?"ERROR":fusion.ready?"READY":"WAIT",heading);
  Serial.printf("MPU=%02X MAG=%02X BMP=%d NMEA=%lu fix=%d V=%.3f points=%u\n",imu,mag,baro,gps.charsProcessed(),fixed,volts,st.n);

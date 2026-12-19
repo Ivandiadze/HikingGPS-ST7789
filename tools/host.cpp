@@ -155,6 +155,16 @@ void checks(){
  assert(sky.view()&&sky.visible==5&&sky.cn[4]==41);
  now+=5500;assert(!sky.view());
  feedSentence("GPGSV,2,2,05,05,00,000,41");assert(!sky.view());
+ feedSentence("GPGSV,1,1,04,01,12,123,,02,15,222,31,03,22,123,24,04,15,078,");
+ assert(sky.view()&&sky.visible==4&&sky.cn[0]==0&&sky.cn[1]==31&&sky.cn[2]==24&&sky.cn[3]==0);
+ now+=5500;
+ feedSentence("GPGSV,1,1,01,01,12,123");
+ assert(!sky.view());
+ feedSentence("GPGSV,1,1,01,01,12,123,");
+ assert(sky.view()&&sky.visible==1&&sky.cn[0]==0);
+ feedSentence("GPGGA,120000.00,,,,,0,00,99.99,,,,,,");
+ assert(sky.gga()&&sky.used==0&&isnan(sky.gpsAlt));
+ puts("Empty and truncated NMEA satellite fields OK");
  beginPanel();assert(SPI.phase==5&&TFT_BL==-1);puts("Factory ZJY SPI pins, mode and init order OK");
  puts("Controls, storage, navigation, geometry and freshness OK");
 }
