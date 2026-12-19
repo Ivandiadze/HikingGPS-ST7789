@@ -15,7 +15,7 @@ A two-button hiking GPS that records a trail, plots elevation and guides you bac
 3. From the dashboard, tap **MODE** twice to open the map. Hold **ACTION** for 0.8 seconds and release to change the scale.
 4. Double-tap **ACTION** to finish. Confirm **SAVE**, then choose **RETURN** to retrace the route or **NEW** to prepare another recording.
 
-> **Bench build** — The ESP32-C3 release build and all three host suites passed. Physical ST7789 operation, sensor readings and field navigation remain unverified.
+> **Bench build** — The ESP32-C3 release build and all four host suites passed. Physical ST7789 operation, sensor readings and field navigation remain unverified.
 
 ## Wiring
 
@@ -27,7 +27,7 @@ Rev B records the wiring at 42aebfb. The new compass driver uses the same pins. 
 
 ### HW-290 sensor board (U6)
 
-GPIO4 is SDA and GPIO5 is SCL. MPU6050 bypass exposes the auxiliary bus. The accelerometer supplies tilt compensation. Gyroscope samples are unused. A BMP180/BMP085-compatible pressure sensor at 0x77 supplies altitude and elevation changes. The exact parts on a given board require bench verification.
+GPIO4 is SDA and GPIO5 is SCL. MPU6050 bypass exposes the auxiliary bus. The accelerometer supplies tilt compensation. The MPU6050 gyroscope tracks turns between magnetic heading updates. A BMP180/BMP085-compatible pressure sensor at 0x77 supplies altitude and elevation changes. The exact parts on a given board require bench verification.
 
 On reset the first successfully configured magnetometer wins, in table order.
 
@@ -125,16 +125,16 @@ This build used Espressif32 6.10.0, Arduino-ESP32 2.0.17, Adafruit ST7735 and ST
 
 ### Verified ESP32-C3 build
 
-Built for the stock seven-pin panel with `pio run -e c3` and LIMIT=4096. All three host suites passed. The full gallery covers 59 cases and the shared status suite covers 12 scenarios. The offline simulator verified 1,250 NMEA sentences, including six invalid fixes.
+Built for the stock seven-pin panel with `pio run -e c3` and LIMIT=4096. All four host suites passed. The full gallery covers 59 cases and the shared status suite covers 12 scenarios. The offline simulator verified 1,250 NMEA sentences, including six invalid fixes.
 
 | Resource | Used | Budget | Usage |
 | --- | ---: | ---: | ---: |
-| Static RAM | 75,972 B | 327,680 B | 23.2% |
-| Application flash | 502,400 B | 1,310,720 B | 38.3% |
+| Static RAM | 76,036 B | 327,680 B | 23.2% |
+| Application flash | 504,682 B | 1,310,720 B | 38.5% |
 
 [Download the application image](bin/firmware.bin) · [SHA-256 manifest](SHA256.txt)
 
-`14709de0870b10655ce38288df2c565cb42f3c9ac4049520c407dd106b7c6661`
+`190697a8407dc55e9c3ceadefbea815f9ccc348a13de2edab5e61a59d6ded82e`
 
 The application image matches the PlatformIO output byte for byte. esptool validated its checksum and embedded hash. Use PlatformIO for the first upload to a blank board so the bootloader and partition table are included. Preserve existing LittleFS data.
 
@@ -184,6 +184,14 @@ The dashboard displays distance, moving time and barometric altitude. The first 
 
 Return mode targets the recorded points in reverse order. The arrow shows the direction to the next point. HEADING shows device orientation. HOME DIST measures straight-line distance to the start. GAP gives the direct distance to the next recorded endpoint across a break. With **N UP**, the arrow is relative to north and NEXT BRG gives the target bearing. With a calibrated compass, the top of the case is forward. A waypoint counts within 10 m or when the segment between nearby fixes crosses its radius. **ARRIVED** requires three consecutive fixes within 15 m of the start after the intermediate targets.
 
+### Gyroscope stabilization
+
+Keep the device still for at least 3 seconds after each reset. The MPU6050 uses the [250 degrees/s range](https://invensense.tdk.com/wp-content/uploads/2015/02/MPU-6000-Register-Map.pdf#page=14). The firmware estimates zero rate over 100 stable samples at approximately 50 Hz. Movement delays calibration. Steady rotation around the vertical axis can be mistaken for bias. Restart on a stationary surface if the arrow drifts.
+
+The filter uses the tilt-corrected yaw rate and corrects toward magnetic north along the shortest arc every 100 ms. It discards predictions after a timing gap or more than 500 ms without a valid magnetic reference. Until gyro calibration succeeds, the original magnetic heading remains available with a calibrated compass.
+
+USB bench check on ESP32-C3 with 4 MB flash passed write verification. The log showed GYRO=READY, MPU=68, MAG=2C, BMP=1, FS=1 and increasing NMEA counts. HDG was unavailable and the GPS had no fix during this check. Verify the battery divider, calibrate the compass and check turns, tilt and north crossing on the physical unit.
+
 ### Compass and elevation
 
 The compass uses the accelerometer for tilt compensation. The heading requires correct sensor axes, calibration and local declination. Ascent and descent appear in the right column; moving time remains in the shared header. Elevation plots barometric height in point order, with the current altitude above the profile. The firmware smooths readings over roughly seven seconds and accumulates ascent and descent in increments of at least 3 m.
@@ -231,6 +239,15 @@ LittleFS holds one saved route and one draft, each limited to 4,096 points. FULL
 | Interrupt power after 70 seconds of walking | Draft reopens paused at the last successful checkpoint |
 | Stairs and 20-second stops | Profile follows the height change. Verify both ascent and descent |
 | Long route | Check button response and UART reception while writing flash. Test FULL with a small LIMIT on empty test storage |
+
+### Host gyroscope verification
+
+```sh
+g++ -std=c++11 -O1 tools/gyro_test.cpp -o gyro-test
+./gyro-test
+```
+
+Tests cover stationary offsets measured on the bench, movement rejection, turns, roll, north crossing, timeout and magnetic fallback.
 
 ### Host magnetometer verification
 

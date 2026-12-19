@@ -118,6 +118,9 @@ void readGPS(){
  if(fixed && now-lastFix>FIX_MS)loseFix();
 }
 #include "magnetometer.h"
+#include "compass_filter.h"
+CompassFilter fusion;
+bool gyroEnabled,gyroOK;
 uint8_t imu,mag;
 bool probe(int a){Wire.beginTransmission(a);return Wire.endTransmission()==0;}
 bool reg(int a,int r,int v){Wire.beginTransmission(a);Wire.write(r);Wire.write(v);return Wire.endTransmission()==0;}
@@ -134,6 +137,9 @@ uint32_t started;
 void sensorsBegin(){
  for(int a:{0x68,0x69})if(ident(a,117)==0x68)imu=a;
  if(imu){reg(imu,107,0);delay(30);reg(imu,106,0);reg(imu,55,2);delay(10);}
+ // MPU6050: all axes on, 42 Hz DLPF, 1 kHz / 10, +/-250 dps, +/-2 g.
+ gyroEnabled=imu && reg(imu,108,0) && reg(imu,26,3) && reg(imu,25,9) &&
+             reg(imu,27,0) && reg(imu,28,0) && ident(imu,27)==0;
  for(int a=8;a<120;a++)if(probe(a))Serial.printf("I2C %02X\n",a);
  mag=Magnetometer::begin(ident,reg);
  Serial.printf("MAG=%02X MODEL=%s\n",mag,Magnetometer::name(mag));
@@ -143,6 +149,24 @@ void sensorsBegin(){
  calibrating=imu && mag && !digitalRead(MODE_PIN);
  started=millis();
  for(int i=0;i<3;i++){lo[i]=32768;hi[i]=-32768;}
+}
+void updateGyro(){
+ uint8_t b[14];
+ gyroOK=gyroEnabled && fetch(imu,59,b,14);
+ if(!gyroOK){fusion.quiet=0;fusion.angle=NAN;return;}
+ float g[3],rate[3];
+ for(int i=0;i<3;i++){
+  int k=2*(abs(AXIS[i])-1),sign=AXIS[i]<0?-1:1;
+  g[i]=sign*int16_t(b[k]*256+b[k+1])/16384.f;
+  rate[i]=sign*int16_t(b[k+8]*256+b[k+9])/131.f;
+ }
+ fusion.predict(now,g,rate);
+ static uint32_t report=0;
+ if(now-report>=1000 && !fusion.ready){
+  report=now;
+  Serial.printf("GYRO_RAW=%.2f,%.2f,%.2f ACC=%.2f,%.2f,%.2f QUIET=%d UPTIME=%lu\n",
+    rate[0],rate[1],rate[2],g[0],g[1],g[2],fusion.quiet,now);
+ }
 }
 void compass(){
  heading=NAN;
@@ -187,6 +211,7 @@ void sample(){
   else altitude=NAN;
  }
  Serial.printf("TFT_INIT=1 FS=%d ",FSYS.totalBytes()>0);
+ Serial.printf("GYRO=%s HDG=%.1f ",!gyroEnabled?"OFF":!gyroOK?"ERROR":fusion.ready?"READY":"WAIT",heading);
  Serial.printf("MPU=%02X MAG=%02X BMP=%d NMEA=%lu fix=%d V=%.3f points=%u\n",imu,mag,baro,gps.charsProcessed(),fixed,volts,st.n);
 }
 
@@ -225,8 +250,11 @@ void loop(){
  if(mounted)buttons();
  if(dirty && now-lastSave>=SAVE_MS)checkpoint();
  if(now-sense>=1000){sense=now;sample();}
- if(now-ui>=200){
+ static uint32_t gyroTick=0;
+ if(now-gyroTick>=20){gyroTick=now;updateGyro();}
+ if(now-ui>=100){
   ui=now;compass();
+  heading=fusion.correct(now,heading,gyroOK && !calibrating && cal.chip==mag && mag);
   if(nextRow==240){draw();nextRow=0;}
  }
  sendStripe();
