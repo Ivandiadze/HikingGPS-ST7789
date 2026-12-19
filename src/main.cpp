@@ -117,9 +117,10 @@ void readGPS(){
  }
  if(fixed && now-lastFix>FIX_MS)loseFix();
 }
+#include "magnetometer.h"
 uint8_t imu,mag;
 bool probe(int a){Wire.beginTransmission(a);return Wire.endTransmission()==0;}
-void reg(int a,int r,int v){Wire.beginTransmission(a);Wire.write(r);Wire.write(v);Wire.endTransmission();}
+bool reg(int a,int r,int v){Wire.beginTransmission(a);Wire.write(r);Wire.write(v);return Wire.endTransmission()==0;}
 bool fetch(int a,int r,uint8_t *b,int n){
  Wire.beginTransmission(a);Wire.write(r);
  if(Wire.endTransmission(false)||Wire.requestFrom(a,n)!=n)return false;
@@ -134,9 +135,8 @@ void sensorsBegin(){
  for(int a:{0x68,0x69})if(ident(a,117)==0x68)imu=a;
  if(imu){reg(imu,107,0);delay(30);reg(imu,106,0);reg(imu,55,2);delay(10);}
  for(int a=8;a<120;a++)if(probe(a))Serial.printf("I2C %02X\n",a);
- if(ident(0x1e,10)=='H' && ident(0x1e,11)=='4' && ident(0x1e,12)=='3'){
-  mag=0x1e;reg(mag,0,0x70);reg(mag,1,0x20);reg(mag,2,0);
- }else if(ident(13,13)==255){mag=13;reg(13,11,1);reg(13,9,0x15);}
+ mag=Magnetometer::begin(ident,reg);
+ Serial.printf("MAG=%02X MODEL=%s\n",mag,Magnetometer::name(mag));
  baro=ident(119,208)==0x55 && bmp.begin(BMP085_STANDARD);
  prefs.begin("hike",false);
  prefs.getBytes("cal",&cal,sizeof cal);
@@ -146,14 +146,12 @@ void sensorsBegin(){
 }
 void compass(){
  heading=NAN;
- uint8_t a[6],b[6];
- if(!imu || !mag || !fetch(imu,59,a,6) || !fetch(mag,mag==13?0:3,b,6))return;
+ uint8_t a[6];
+ if(!imu || !mag || !fetch(imu,59,a,6))return;
  float acc[3],raw[3],g[3],m[3];
+ if(!Magnetometer::sample(mag,fetch,raw))return;
  for(int i=0;i<3;i++){
   acc[i]=int16_t(a[2*i]*256+a[2*i+1])/16384.f;
-  int k=mag==13?2*i:(i==1?4:i==2?2:0);
-  raw[i]=int16_t(mag==13?b[k+1]*256+b[k]:b[k]*256+b[k+1]);
-  if(mag==30 && raw[i]==-4096)return;
   if(calibrating){lo[i]=min(lo[i],raw[i]);hi[i]=max(hi[i],raw[i]);}
  }
  if(calibrating){

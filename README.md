@@ -15,9 +15,31 @@ A two-button hiking GPS that records a trail, plots elevation and guides you bac
 3. From the dashboard, tap **MODE** twice to open the map. Hold **ACTION** for 0.8 seconds and release to change the scale.
 4. Double-tap **ACTION** to finish. Confirm **SAVE**, then choose **RETURN** to retrace the route or **NEW** to prepare another recording.
 
-> **Bench build** — The ESP32-C3 release build and both host suites passed. Physical ST7789 operation, sensor readings and field navigation remain unverified.
+> **Bench build** — The ESP32-C3 release build and all three host suites passed. Physical ST7789 operation, sensor readings and field navigation remain unverified.
 
 ## Wiring
+
+**Full schematic for the photographed modules** · [A3 PDF](docs/HikingGPS-Schematic-RevB.pdf) · [Vector schematic](docs/HikingGPS-Schematic-RevB.svg)
+
+![Complete wiring for HikingGPS](docs/HikingGPS-Schematic-RevB.svg)
+
+Rev B records the wiring at 42aebfb. The new compass driver uses the same pins. U1 (V473) and U2 (V264) are hardware modules. The firmware monitors battery voltage through GPIO0. Verify the cell protection, charger settings and converter output before applying power. The alternative protected charger below has different terminals.
+
+### HW-290 sensor board (U6)
+
+GPIO4 is SDA and GPIO5 is SCL. MPU6050 bypass exposes the auxiliary bus. The accelerometer supplies tilt compensation. Gyroscope samples are unused. A BMP180/BMP085-compatible pressure sensor at 0x77 supplies altitude and elevation changes. The exact parts on a given board require bench verification.
+
+On reset the first successfully configured magnetometer wins, in table order.
+
+| USB log at 115200 baud | Probe | Output |
+|---|---|---|
+| `MAG=1E MODEL=HMC5883L` | H43 at 0x0A–0x0C | XZY, high byte first |
+| `MAG=2C MODEL=QMC5883P` | ID 0x80 at 0x00 and mode readback | XYZ from 0x01, low byte first |
+| `MAG=0D MODEL=QMC5883L` | ID 0xFF at 0x0D and mode readback | XYZ from 0x00, low byte first |
+
+The [QMC5883P register map](https://www.qstcorp.com/upload/pdf/202512/2C939E5AA0704285BC3BE71132B8629B.pdf#page=12) uses normal mode at 50 Hz and ±8 G in this build. A missing device gives `MAG=00 MODEL=NONE`. Recalibrate after replacing a module. Verify all four cardinal directions and tilt on the assembled unit before relying on headings.
+
+### Display
 
 ### ZJY-IPS130-V2.0 · seven-pin factory module
 
@@ -58,7 +80,7 @@ flowchart LR
 
 Check the current budget and breakout input ratings. Use 5 V only on a verified 5 V input with an onboard regulator. Check idle SDA, SCL and GPS TX levels before connecting GPIOs. Use level translation if needed. Avoid external JTAG on the shared pins. See the [SuperMini pinout](https://www.espboards.dev/esp32/esp32-c3-super-mini/), [Espressif GPIO table](https://docs.espressif.com/projects/esp-idf/en/release-v5.1/esp32c3/api-reference/peripherals/gpio.html) and [ADC reference](https://docs.espressif.com/projects/arduino-esp32/en/latest/api/adc.html).
 
-### Power and battery sensing
+### Alternative power and battery sensing with a protected TP4056 board
 
 ```mermaid
 flowchart LR
@@ -103,16 +125,16 @@ This build used Espressif32 6.10.0, Arduino-ESP32 2.0.17, Adafruit ST7735 and ST
 
 ### Verified ESP32-C3 build
 
-Built for the stock seven-pin panel with `pio run -e c3` and LIMIT=4096. Both host suites passed. The full gallery covers 59 cases and the shared status suite covers 12 scenarios. The offline simulator verified 1,250 NMEA sentences, including six invalid fixes.
+Built for the stock seven-pin panel with `pio run -e c3` and LIMIT=4096. All three host suites passed. The full gallery covers 59 cases and the shared status suite covers 12 scenarios. The offline simulator verified 1,250 NMEA sentences, including six invalid fixes.
 
 | Resource | Used | Budget | Usage |
 | --- | ---: | ---: | ---: |
 | Static RAM | 75,972 B | 327,680 B | 23.2% |
-| Application flash | 501,960 B | 1,310,720 B | 38.3% |
+| Application flash | 502,400 B | 1,310,720 B | 38.3% |
 
 [Download the application image](bin/firmware.bin) · [SHA-256 manifest](SHA256.txt)
 
-`1087f89c52d0f84d78a403838a2724fad73bbfade548417f1c9a67437ffe3d3e`
+`14709de0870b10655ce38288df2c565cb42f3c9ac4049520c407dd106b7c6661`
 
 The application image matches the PlatformIO output byte for byte. esptool validated its checksum and embedded hash. Use PlatformIO for the first upload to a blank board so the bootloader and partition table are included. Preserve existing LittleFS data.
 
@@ -192,7 +214,7 @@ LittleFS holds one saved route and one draft, each limited to 4,096 points. FULL
 
 ## Calibration
 
-1. Check the serial log. Expected addresses are MPU6050 at 0x68 or 0x69, HMC5883L at 0x1E or a compatible QMC5883L at 0x0D, and BMP180 at 0x77. The firmware enables MPU6050 bypass. Check the actual chips and AUX connections if the magnetometer is missing. A QMC ID of 0xFF alone does not uniquely identify the chip.
+1. Check the serial log. Expected addresses are MPU6050 at 0x68 or 0x69, HMC5883L at 0x1E, QMC5883P at 0x2C or a compatible QMC5883L at 0x0D, and BMP180 at 0x77. The firmware enables MPU6050 bypass. Check the actual chips and AUX connections if the magnetometer is missing. A QMC ID of 0xFF alone does not uniquely identify the chip.
 2. In [config.h](src/config.h), map AXIS and MAG_AXIS to forward, left and up using signed X, Y and Z indices 1, 2 and 3. Set DECLINATION to the local value in degrees, east positive. MOUNT adds a mounting correction. Set QNH in pascals using local sea-level pressure. Rebuild after changes.
 3. Hold MODE during reset. Release it when CALIBRATE appears. Rotate the assembled unit slowly around all three axes for 30 seconds. A successful calibration saves offsets and gains in NVS. A failed attempt retains the previous calibration.
 4. Check the four cardinal directions level and tilted about 30 degrees. Repeat after a reset and with the converter running. Compare voltage under load with a meter.
@@ -209,6 +231,15 @@ LittleFS holds one saved route and one draft, each limited to 4,096 points. FULL
 | Interrupt power after 70 seconds of walking | Draft reopens paused at the last successful checkpoint |
 | Stairs and 20-second stops | Profile follows the height change. Verify both ascent and descent |
 | Long route | Check button response and UART reception while writing flash. Test FULL with a small LIMIT on empty test storage |
+
+### Host magnetometer verification
+
+```sh
+g++ -std=c++11 -O1 tools/mag_test.cpp -o mag-test
+./mag-test
+```
+
+The simulated register bus exercises device selection, failed writes, byte order, signed axes, incomplete reads, readiness and overflow handling.
 
 ### Host UI verification
 
