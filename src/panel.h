@@ -3,7 +3,10 @@ Adafruit_ST7789 lcd(&SPI,TFT_CS,TFT_DC,TFT_RST);
 int nextRow=240;
 void beginPanel(){
  SPI.begin(TFT_SCLK,-1,TFT_MOSI,TFT_CS);
- lcd.init(240,240,SPI_MODE0);
+ // With CS permanently active, establish idle-high SCLK before the driver
+ // pulses RES. Otherwise the first mode switch can clock an unwanted bit.
+ SPI.setDataMode(SPI_MODE3);
+ lcd.init(240,240,SPI_MODE3);
  lcd.setRotation(TFT_ROTATION);
  lcd.setSPISpeed(TFT_HZ);
  if(TFT_BL>=0){pinMode(TFT_BL,OUTPUT);digitalWrite(TFT_BL,HIGH);}

@@ -215,6 +215,8 @@ void setup(){
  analogSetPinAttenuation(BAT_PIN,ADC_11db);
  Wire.begin(SDA_PIN,SCL_PIN,400000);Wire.setTimeOut(12);
  beginPanel();
+ Serial.printf("ZJY-IPS130-V2.0 SPI3 SCLK=%d MOSI=%d RES=%d DC=%d CS=%d BLK=%d pixelHz=%u\n",
+               TFT_SCLK,TFT_MOSI,TFT_RST,TFT_DC,TFT_CS,TFT_BL,TFT_HZ);
  sensorsBegin();
  mounted=FSYS.begin(false);
  flashErr=!mounted || !loadTrack(draft);

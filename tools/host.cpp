@@ -71,17 +71,29 @@ void press(int pin,int ms=40){
 void tap(){press(ACTION_PIN);tick(301);}
 void twice(){press(3);press(3);}
 // Validate the real stripe conversion and window sequence with a capture sink.
-struct SpiSink {void begin(int,int,int,int){}} SPI;
-enum {SPI_MODE0,OUTPUT,HIGH};
-void pinMode(int,int){}
-void digitalWrite(int,int){}
+enum {SPI_MODE0=0,SPI_MODE3=3,OUTPUT,HIGH};
+struct SpiSink {
+ int phase=0;
+ void begin(int clk,int miso,int mosi,int cs){
+  assert(phase==0&&clk==7&&miso==-1&&mosi==10&&cs==-1);
+  phase=1;
+ }
+ void setDataMode(int mode){assert(phase==1&&mode==SPI_MODE3);phase=2;}
+} SPI;
+void pinMode(int,int){assert(false);} // No BLK GPIO on the factory module.
+void digitalWrite(int,int){assert(false);}
 struct Adafruit_ST7789 {
  int row=0;
- Adafruit_ST7789(SpiSink*,int,int,int){}
- void init(int w,int h,int){assert(w==240&&h==240);}
- void setRotation(int){}
- void setSPISpeed(unsigned){}
- void startWrite(){}
+ Adafruit_ST7789(SpiSink *bus,int cs,int dc,int rst){
+  assert(bus==&SPI&&cs==-1&&dc==20&&rst==21);
+ }
+ void init(int w,int h,int mode){
+  assert(SPI.phase==2&&w==240&&h==240&&mode==SPI_MODE3);
+  SPI.phase=3;
+ }
+ void setRotation(int rotation){assert(SPI.phase==3&&rotation==0);SPI.phase=4;}
+ void setSPISpeed(unsigned hz){assert(SPI.phase==4&&hz==20000000);SPI.phase=5;}
+ void startWrite(){assert(SPI.phase==5);}
  void endWrite(){}
  void setAddrWindow(int x,int y,int w,int h){
   assert(x==TFT_X_OFFSET&&y==row+TFT_Y_OFFSET&&w==240&&h==8);
@@ -143,7 +155,7 @@ void checks(){
  assert(sky.view()&&sky.visible==5&&sky.cn[4]==41);
  now+=5500;assert(!sky.view());
  feedSentence("GPGSV,2,2,05,05,00,000,41");assert(!sky.view());
- beginPanel();
+ beginPanel();assert(SPI.phase==5&&TFT_BL==-1);puts("Factory ZJY SPI pins, mode and init order OK");
  puts("Controls, storage, navigation, geometry and freshness OK");
 }
 void setupCase(int n){

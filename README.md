@@ -1,6 +1,6 @@
 # HikingGPS · ESP32-C3 SuperMini / ST7789
 
-A two-button hiking GPS that records a trail, plots elevation and guides you back along the same route. It runs offline on a 4 MB ESP32-C3 SuperMini with a 240 × 240 ST7789 SPI panel, a NEO-6M receiver and a GY-87 sensor board.
+A two-button hiking GPS that records a trail, plots elevation and guides you back along the same route. It runs offline on a 4 MB ESP32-C3 SuperMini with a factory ZJY-IPS130-V2.0 panel (ST7789, 240 × 240), a NEO-6M receiver and a GY-87 sensor board.
 
 [Wiring](#wiring) · [Build and flash](#build-and-flash) · [Controls](#controls) · [Screens](#screens) · [Calibration](#calibration) · [Bench tests](#bench-tests)
 
@@ -19,7 +19,13 @@ A two-button hiking GPS that records a trail, plots elevation and guides you bac
 
 ## Wiring
 
-**Provisional TFT pins.** Verify these against your modified module with exposed CS. The old [OLED drawing](docs/Wiring.png) is retained for historical reference only. Use the table below for this build. GPIO20/21 are repurposed from UART0. The debug console uses USB CDC. RST assumes a shared reset signal and BL assumes external backlight control. Set dedicated pins in src/config.h if your module requires them.
+### ZJY-IPS130-V2.0 · seven-pin factory module
+
+![Display wiring with the screen facing you and pins at the top](docs/Wiring.png)
+
+**Move RES to GPIO21.** Earlier builds assigned GPIO21 to CS. The factory board has no CS header. It needs no solder modification. Keep its SPI clock and data lines dedicated to the display. GPIO20 and GPIO21 replace the UART0 functions, so use native USB CDC for logs. Keep the receiver on UART1.
+
+Read the header from left to right with the screen facing you and pins at the top. The order reverses when viewed from behind. Leave BLK open for the first test, as described in the [module listing](https://ssdielect.com/lcd-tft/2941-zjy-ips130-v2-0.html). The TFT labels SCL and SDA refer to SPI. The GY-87 uses separate I²C pins.
 
 ### Signal connections
 
@@ -27,7 +33,7 @@ A two-button hiking GPS that records a trail, plots elevation and guides you bac
 flowchart LR
     GPS["GY-GPS6MV2 · NEO-6M"] -->|"TX to GPIO6 · 9600 8N1"| ESP["ESP32-C3 SuperMini"]
     ESP ---|"GPIO4 SDA · GPIO5 SCL"| BUS["Shared I2C bus"]
-    ESP ---|"SPI 7 / 10 · DC 20 · CS 21 tentative"| TFT["ST7789 240 x 240"]
+    ESP ---|"SCLK 7 · MOSI 10 · RES 21 · DC 20"| TFT["ZJY-IPS130-V2.0 · BLK open"]
     BUS ---|"SDA · SCL"| GY["GY-87 · MPU6050 / MAG / BMP180"]
     ESP ---|"GPIO1"| MODE["MODE · normally open"]
     ESP ---|"GPIO3"| ACT["ACTION · normally open"]
@@ -39,10 +45,10 @@ flowchart LR
 | Module | Signal | Connection |
 | --- | --- | --- |
 | GY-87 | SDA / SCL | GPIO4 / GPIO5, with pull-ups to 3.3 V only |
-| ST7789 | SCL / SDA (SPI) | GPIO7 SCLK / GPIO10 MOSI |
-| ST7789 | DC / CS | GPIO20 / GPIO21 |
-| ST7789 | RST / BL | Both configured as -1, no software drive |
-| ST7789 | VCC / GND | Verify module supply and backlight requirements, common ground |
+| ST7789 | GND / VCC | Common GND / 3V3 |
+| ST7789 | SCL / SDA | GPIO7 SCLK / GPIO10 MOSI |
+| ST7789 | RES / DC | GPIO21 reset / GPIO20 data-command |
+| ST7789 | BLK | Leave open. No GPIO drive |
 | GY-87 | Supply / GND | Verified 3.3 V input or rated regulated VIN / system GND |
 | GY-GPS6MV2 | TX / RX | TX to GPIO6 at 3.3 V logic. Leave RX open |
 | GY-GPS6MV2 | Supply / GND | Verified 3.3 V input or rated regulated VIN / system GND |
@@ -97,20 +103,20 @@ This build used Espressif32 6.10.0, Arduino-ESP32 2.0.17, Adafruit ST7735 and ST
 
 ### Verified ESP32-C3 build
 
-Built from [b335dc1](https://github.com/Ivandiadze/HikingGPS-ST7789/commit/b335dc1) with `pio run -e c3` and LIMIT=4096. Both host suites passed. The full gallery covers 59 cases and the shared status suite covers 12 scenarios. The offline simulator verified 1,250 NMEA sentences, including six invalid fixes.
+Built for the stock seven-pin panel with `pio run -e c3` and LIMIT=4096. Both host suites passed. The full gallery covers 59 cases and the shared status suite covers 12 scenarios. The offline simulator verified 1,250 NMEA sentences, including six invalid fixes.
 
 | Resource | Used | Budget | Usage |
 | --- | ---: | ---: | ---: |
 | Static RAM | 75,972 B | 327,680 B | 23.2% |
-| Application flash | 501,822 B | 1,310,720 B | 38.3% |
+| Application flash | 501,960 B | 1,310,720 B | 38.3% |
 
 [Download the application image](bin/firmware.bin) · [SHA-256 manifest](SHA256.txt)
 
-`d5c206e054faf17c9432badf39843b9387b342ead4d8db37ac8ab30773bdf39d`
+`1087f89c52d0f84d78a403838a2724fad73bbfade548417f1c9a67437ffe3d3e`
 
 The application image matches the PlatformIO output byte for byte. esptool validated its checksum and embedded hash. Use PlatformIO for the first upload to a blank board so the bootloader and partition table are included. Preserve existing LittleFS data.
 
-Before testing, confirm SCLK 7, MOSI 10, DC 20 and exposed CS 21. RST and BL have no GPIO drive. Check the reset and backlight wiring separately. With rotation 0 and no extra offsets, verify all four margins, black background and white text. Cycle through all five pages and check for clipping, flicker or stalled GPS input. See [bench tests](#bench-tests).
+Before testing, match the six connections to the diagram above. The panel uses dedicated SPI mode 3 with a 20 MHz pixel clock. On reset the USB console prints `ZJY-IPS130-V2.0 SPI3 SCLK=7 MOSI=10 RES=21 DC=20 CS=-1 BLK=-1 pixelHz=20000000`. This identifies the build even though the write-only panel cannot acknowledge initialization. With rotation 0 and no extra offsets, verify all four margins, black background and white text. Cycle through all five pages and check for clipping, flicker or stalled GPS input. See [bench tests](#bench-tests).
 
 [Unified UI and host tests](docs/StatusUI.md) · [Rendering notes](docs/ST7789.md) · [59 frames](docs/screens) · [Offline viewer](docs/Viewer.html) · [GPS screens](docs/Satellites.png)
 

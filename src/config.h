@@ -7,8 +7,10 @@ constexpr float QNH=101325, BAT_GAIN=2, DECLINATION=0, MOUNT=0;
 constexpr int AXIS[]={1,2,3}, MAG_AXIS[]={1,2,3}; // signed indices: forward, left, up
 constexpr float ALT_STEP=3, FILTER_SEC=7;
 
-// Unverified bench wiring. CS must be exposed. RST follows board reset.
+// Factory ZJY-IPS130-V2.0. Dedicated write-only SPI, no CS pin. Leave BLK open.
 // GPIO20/21 reuse UART0. USB CDC and the receiver on UART1 remain separate.
-constexpr int TFT_SCLK=7,TFT_MOSI=10,TFT_DC=20,TFT_RST=-1,TFT_CS=21,TFT_BL=-1;
+constexpr int TFT_SCLK=7,TFT_MOSI=10,TFT_DC=20,TFT_RST=21,TFT_CS=-1,TFT_BL=-1;
 constexpr int TFT_ROTATION=0,TFT_X_OFFSET=0,TFT_Y_OFFSET=0;
-constexpr unsigned TFT_HZ=27000000;
+constexpr unsigned TFT_HZ=20000000; // Pixel transfers after controller initialization.
+static_assert(TFT_CS==-1 && TFT_BL==-1,"Factory panel has no CS and uses default backlight");
+static_assert(TFT_RST!=TFT_DC && TFT_RST!=TFT_SCLK && TFT_RST!=TFT_MOSI,"RES needs its own pin");
