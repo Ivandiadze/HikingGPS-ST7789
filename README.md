@@ -2,7 +2,7 @@
 
 A two-button hiking GPS that records a trail, plots elevation and guides you back along the same route. It runs offline on a 4 MB ESP32-C3 SuperMini with a factory ZJY-IPS130-V2.0 panel (ST7789, 240 × 240), a NEO-6M receiver and a GY-87 sensor board.
 
-[Wiring](#wiring) · [Build and flash](#build-and-flash) · [Controls](#controls) · [Screens](#screens) · [Calibration](#calibration) · [Bench tests](#bench-tests) · [Полевые испытания](docs/Field-test-RU.md)
+[BOM](#bill-of-materials) · [Wiring](#wiring) · [Build and flash](#build-and-flash) · [Controls](#controls) · [Screens](#screens) · [Calibration](#calibration) · [Bench tests](#bench-tests)
 
 ![Current ST7789 interface: recording, return, trail map, compass, elevation and GPS status](docs/StatusUI-preview.png)
 
@@ -24,7 +24,29 @@ Use a familiar open route with a known start and a measured 100 m outbound leg. 
 1. With the device stationary, wait for the gyro and inspect the heading at four cardinal directions. Check for a fixed 90° or 180° offset with the display in its final mounting position.
 2. On GPS STATUS record time to READY, satellites used / visible and HDOP. Wait for a stable fix before recording. If NO FIX persists, capture the [diagnostic fields](#gps-diagnostics).
 3. Record two stationary minutes, then walk the measured leg. Note drift, measured distance and any gaps. Save only if the previous route can be replaced.
-4. Choose RETURN, retrace the same path and note where ARRIVED appears. Check the saved route after restarting. Record results in the [Russian field checklist](docs/Field-test-RU.md).
+4. Choose RETURN, retrace the same path and note where ARRIVED appears. Check the saved route after restarting.
+
+## Bill of materials
+
+Quantities are for one device. References match the [Rev B schematic](docs/HikingGPS-Schematic-RevB.pdf).
+
+| Ref. | Qty | Part | Specification |
+| --- | ---: | --- | --- |
+| U3 | 1 | ESP32-C3 SuperMini | 4 MB flash, native USB-C |
+| U4 | 1 | GY-GPS6MV2 | u-blox NEO-6M GPS receiver, UART |
+| ANT1 | 1 | GPS patch antenna | Cable and connector to match U4. Often supplied with the receiver |
+| U5 | 1 | ZJY-IPS130-V2.0 | 1.3-inch ST7789 IPS, 240 × 240, seven-pin SPI header without CS |
+| U6 | 1 | HW-290 / GY-87 | MPU6050, QMC5883P and BMP180-compatible barometer on one board |
+| SW2, SW3 | 2 | Momentary pushbuttons | Normally open, one each for MODE and ACTION |
+| BT1 | 1 | Protected 18650 cell | 1S Li-ion, 4.20 V fully charged |
+| U1 | 1 | V473 charger module | USB-C, single-cell Li-ion. Verify charge current against the cell rating |
+| U2 | 1 | V264 boost converter | Adjustable output set to 5.00 V with JP1 removed |
+| SW1 | 1 | Power switch | Latching, rated for the converter input current |
+| JP1 | 1 | Removable power link | Two-pin header with shunt. Remove before powering U3 over USB |
+| R1, R2 | 2 | Resistors | 100 kΩ each, 1% tolerance, battery voltage divider |
+| C1 | 1 | Capacitor | 100 nF from BAT_ADC to GND |
+
+The [alternative power circuit](#alternative-power-and-battery-sensing-with-a-protected-tp4056-board) uses different modules. Order only one set of power components.
 
 ## Wiring
 
@@ -48,17 +70,13 @@ On reset the first successfully configured magnetometer wins, in table order.
 
 The [QMC5883P register map](https://www.qstcorp.com/upload/pdf/202512/2C939E5AA0704285BC3BE71132B8629B.pdf#page=12) uses normal mode at 50 Hz and ±8 G in this build. A missing device gives `MAG=00 MODEL=NONE`. Recalibrate after replacing a module. Verify all four cardinal directions and tilt on the assembled unit before relying on headings.
 
-### Display
-
-### ZJY-IPS130-V2.0 · seven-pin factory module
+### Signal connections
 
 ![Display wiring with the screen facing you and pins at the top](docs/Wiring.png)
 
-**Move RES to GPIO21.** Earlier builds assigned GPIO21 to CS. The factory board has no CS header. It needs no solder modification. Keep its SPI clock and data lines dedicated to the display. GPIO20 and GPIO21 replace the UART0 functions, so use native USB CDC for logs. Keep the receiver on UART1.
+**U5 reset (RES) connects to GPIO21.** The factory board has no CS header. It needs no solder modification. Keep its SPI clock and data lines dedicated to the display. GPIO20 and GPIO21 replace the UART0 functions, so use native USB CDC for logs. Keep the receiver on UART1.
 
 Read the header from left to right with the screen facing you and pins at the top. The order reverses when viewed from behind. Leave BLK open for the first test, as described in the [module listing](https://ssdielect.com/lcd-tft/2941-zjy-ips130-v2-0.html). The TFT labels SCL and SDA refer to SPI. The GY-87 uses separate I²C pins.
-
-### Signal connections
 
 ```mermaid
 flowchart LR
@@ -85,7 +103,7 @@ flowchart LR
 | GY-GPS6MV2 | Supply / GND | Verified 3.3 V input or rated regulated VIN / system GND |
 | MODE / ACTION | Normally open contacts | GPIO1 / GPIO3 to GND. Both use internal pull-ups |
 | Battery monitor | R1 and R2 midpoint | GPIO0, ADC1 channel 0 |
-| SX1308 | OUT+ / OUT− | SuperMini 5V or VBUS / GND, after adjustment |
+| V264 (U2) | OUT / GND | SuperMini 5V or VBUS / GND, after adjustment |
 
 Check the current budget and breakout input ratings. Use 5 V only on a verified 5 V input with an onboard regulator. Check idle SDA, SCL and GPS TX levels before connecting GPIOs. Use level translation if needed. Avoid external JTAG on the shared pins. See the [SuperMini pinout](https://www.espboards.dev/esp32/esp32-c3-super-mini/), [Espressif GPIO table](https://docs.espressif.com/projects/esp-idf/en/release-v5.1/esp32c3/api-reference/peripherals/gpio.html) and [ADC reference](https://docs.espressif.com/projects/arduino-esp32/en/latest/api/adc.html).
 
