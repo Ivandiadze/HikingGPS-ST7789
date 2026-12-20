@@ -59,6 +59,20 @@ int main(){
   assert(inverted.state==CompassState::OK && fabsf(inverted.angle-42)<.01f);
  }
  puts("Inverted sensor bias and acceleration jitter OK");
+ CompassFilter noise;
+ for(int i=1;i<=100;i++){
+  float jitter[]={15.7f+(i%2?.9f:-.9f),-.7f,-2.5f};
+  noise.predict(i*20,down,jitter);
+ }
+ assert(noise.ready && fabsf(noise.bias[0]-15.7f)<.01f);
+ CompassFilter rotating;
+ for(int i=1;i<=150;i++){
+  float field[]={float(4*i),0,0};
+  rotating.predict(i*20,down,offset);
+  if(i%5==0)rotating.checkMotion(field);
+ }
+ assert(!rotating.ready);
+ puts("Stationary jitter tolerated and slow magnetic rotation rejected");
  CompassFilter fast;
  fast.ready=true;
  float level[]={0,0,1},spin[]={0,0,-26200/CompassFilter::scale};

@@ -148,7 +148,14 @@ void view_gps_3d(){
 }
 void view_calibrate(){
   statusHeader("COMPASS");
-  textBox(10,78,229,145,32,100,1,"CALIBRATE",false);
+  if(calResult){
+    bool ok=!strcmp(calResult,"OK");
+    textBox(10,83,229,132,32,100,1,ok?"CAL SAVED":"CAL FAILED");
+    textBox(10,154,229,184,20,100,1,ok?"ELLIPSOID":calResult);
+    return;
+  }
+  textBox(10,68,229,107,32,100,1,"CALIBRATE");
+  textBox(10,115,229,165,32,100,1,fmt("%d S",calSeconds));
   box(8,175,224,2);
   textBox(9,187,230,224,21,100,1,"ROTATE ALL AXES",false);
 }

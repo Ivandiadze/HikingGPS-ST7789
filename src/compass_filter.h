@@ -21,6 +21,18 @@ struct CompassFilter {
  static constexpr float scale=65.5f;
  float gravity[3]={};
  float restG=1, sumG=0;
+ float varianceSum[3]={},firstField[3]={};
+ bool haveField=false;
+ void checkMotion(const float m[3]){
+  if(ready || !quiet)return;
+  if(!haveField){
+   for(int i=0;i<3;i++)firstField[i]=m[i];
+   haveField=true;return;
+  }
+  float drift=0;
+  for(int i=0;i<3;i++)drift+=(m[i]-firstField[i])*(m[i]-firstField[i]);
+  if(drift>100*100)quiet=0;
+ }
  // An offset accelerometer can read 0.86 g face up and 1.19 g face down.
  // Estimate the local resting magnitude separately from the unit vector.
  static bool plausibleG(float norm){return norm>=.72f && norm<=1.32f;}
@@ -83,18 +95,22 @@ struct CompassFilter {
   if(!aligned || !valid) state=CompassState::MOTION;
   if(aligned && fabsf(gravity[0])>.95f) state=CompassState::TILT;
   if(!ready){
-   // Static offsets vary between modules. Check spread and gravity direction
-   // over the entire window before accepting the measured zero rates.
-   bool still=valid && dt<=80;
+   // Reject clear movement immediately. Use window variance for jitter
+   // instead of resetting on a single moderately noisy gyro sample.
+   if(!quiet)haveField=false;
    for(int i=0;i<3;i++){
-    if(!quiet) startG[i]=g[i];
-    if(fabsf(rate[i])>20 || fabsf(g[i]-startG[i])>.04f ||
-       (quiet && fabsf(rate[i]-sum[i]/quiet)>.65f)) still=false;
+    if(!quiet){startG[i]=g[i];sum[i]=varianceSum[i]=0;}
+    if(!valid || dt>80 || fabsf(rate[i])>22 || fabsf(g[i]-startG[i])>.075f ||
+       (quiet && fabsf(rate[i]-sum[i]/quiet)>5.f)){
+     quiet=0;return;
+    }
+    float delta=rate[i]-(quiet?sum[i]/quiet:0);
+    sum[i]+=rate[i];
+    varianceSum[i]+=delta*(rate[i]-sum[i]/(quiet+1));
    }
-   if(!still){quiet=0;return;}
-   for(int i=0;i<3;i++) sum[i]=(quiet?sum[i]:0)+rate[i];
    sumG=(quiet?sumG:0)+norm;
    if(++quiet==100){
+    for(int i=0;i<3;i++)if(varianceSum[i]>quiet*1.6f*1.6f){quiet=0;return;}
     restG=sumG/quiet;
     for(int i=0;i<3;i++) bias[i]=sum[i]/quiet;
     ready=true;

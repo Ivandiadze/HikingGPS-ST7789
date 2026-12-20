@@ -152,16 +152,16 @@ This build used Espressif32 6.10.0, Arduino-ESP32 2.0.17, Adafruit ST7735 and ST
 
 ### Verified ESP32-C3 build
 
-Built for the stock seven-pin panel with `pio run -e c3` and LIMIT=4096. All four host suites passed. The full gallery covers 59 cases and the shared status suite covers 12 scenarios. The offline simulator verified 1,250 NMEA sentences, including six invalid fixes.
+Built for the stock seven-pin panel with `pio run -e c3` and LIMIT=4096. All five host suites passed. The full gallery covers 59 cases and the shared status suite covers 12 scenarios. The offline simulator verified 1,250 NMEA sentences, including six invalid fixes.
 
 | Resource | Used | Budget | Usage |
 | --- | ---: | ---: | ---: |
-| Static RAM | 76,116 B | 327,680 B | 23.2% |
-| Application flash | 507,434 B | 1,310,720 B | 38.7% |
+| Static RAM | 77,972 B | 327,680 B | 23.8% |
+| Application flash | 513,492 B | 1,310,720 B | 39.2% |
 
 [Download the application image](bin/firmware.bin) · [SHA-256 manifest](SHA256.txt)
 
-`4f41f74e00a1d7d6bca2a8033dbe4c00dac76de9fb14240edb7bff607e6b534a`
+`1421e7efbb2136370023fc46f76aaad0d631b30dd53eb5c3c4a93ab47a7c6d44`
 
 The application image matches the PlatformIO output byte for byte. esptool validated its checksum and embedded hash. Use PlatformIO for the first upload to a blank board so the bootloader and partition table are included. Preserve existing LittleFS data.
 
@@ -235,7 +235,7 @@ Open native USB CDC at 115200 baud. Each `IMU` line reports time in milliseconds
 
 - `SRC` indicates FUSED, MAG, GYRO or NONE. `WHY` describes the current magnetic update. `EVT` captures the last motion exception since the previous report.
 - `MAGSTAT` distinguishes OK, ABSENT, IO, NOT_READY and OVERFLOW. `QUIET` counts stable samples up to 100. `REST` reports the estimated resting magnitude in g. `FS_DPS=500` indicates that the gyro range register passed readback.
-- In a 50-second USB test after gyro startup, 496 of 500 reports used fusion and four used gyro prediction (two MOTION, two FIELD). All 500 had a finite heading. An earlier moving startup showed overflow events and heading loss before bias calibration completed. Check for magnetic interference if overflow recurs. Absolute heading accuracy still needs a field reference.
+- On the tested QMC5883P unit a first attempt failed the coverage check and retained the old calibration. The second captured 300 samples with normalized radial RMS error 0.0114. This measures fit quality only. After flashing the final image, USB reported CAL=ELLIPSOID and GYRO=READY. All 200 reports in a 20-second check contained a heading, including two short gyro predictions. Verify heading accuracy independently outdoors.
 
 ### Compass and elevation
 
@@ -273,8 +273,20 @@ LittleFS holds one saved route and one draft, each limited to 4,096 points. FULL
 
 1. Check the serial log. Expected addresses are MPU6050 at 0x68 or 0x69, HMC5883L at 0x1E, QMC5883P at 0x2C or a compatible QMC5883L at 0x0D, and BMP180 at 0x77. The firmware enables MPU6050 bypass. Check the actual chips and AUX connections if the magnetometer is missing. A QMC ID of 0xFF alone does not uniquely identify the chip.
 2. In [config.h](src/config.h), map AXIS and MAG_AXIS to forward, left and up using signed X, Y and Z indices 1, 2 and 3. Set DECLINATION to the local value in degrees, east positive. MOUNT adds a mounting correction. Set QNH in pascals using local sea-level pressure. Rebuild after changes.
-3. Hold MODE during reset. Release it when CALIBRATE appears. Rotate the assembled unit slowly around all three axes for 30 seconds. A successful calibration saves offsets and gains in NVS. A failed attempt retains the previous calibration.
+3. Hold MODE during reset. Release it when CALIBRATE appears. Rotate the assembled unit slowly around all three axes for 30 seconds. Turn the unit end over end, then side over side, then diagonally. Include both faces and every edge. Watch the countdown and wait for CAL SAVED. Keep the device still afterward for gyro startup.
 4. Check the four cardinal directions level and tilted about 30 degrees. Repeat after a reset and with the converter running. Compare voltage under load with a meter.
+
+### 3D magnetometer calibration
+
+![Calibration countdown](docs/screens/26_calibrate.png)
+
+Move the assembled device around its own center, away from steel furniture, phones and magnets. A horizontal circle alone cannot constrain the three-dimensional model. A local USB terminal can also start the same timed procedure by sending `CAL MAG` followed by a newline while idle. The command is disabled during recording, return navigation and menus.
+
+The [ellipsoid fit](src/ellipsoid.h) estimates a hard-iron offset and a symmetric 3 × 3 soft-iron correction using normalized least squares and a matrix square root. The correction runs in sensor coordinates before the mounting transform. The fit requires at least 100 valid samples, coverage in six directions, a positive definite shape, bounded axis ratios and normalized radial RMS below 0.10. A single residual above 0.38 rejects the fit.
+
+- **CAL SAVED** means the device wrote the result to the NVS key `mag3d`. The previous `cal` key remains available for legacy data. Coefficients belong to the assembled device and are excluded from the downloadable firmware.
+- **CAL FAILED** leaves the previous calibration active. For SPAN, RANK, CENTER or COVERAGE repeat with a wider range of orientations. For SHAPE, OUTLIER or NOISE move away from magnetic interference. For SAMPLES check the sensor. For STORAGE check NVS.
+- The USB log reports `MAGCAL RESULT`, sample count and RMS. On the next boot verify `CAL=ELLIPSOID`. LEGACY means the earlier per-axis calibration is in use. NONE means there is no matching calibration.
 
 ## GPS diagnostics
 
@@ -292,6 +304,15 @@ The USB log reports uptime in seconds (UP), satellites in view (SKY), satellites
 | Interrupt power after 70 seconds of walking | Draft reopens paused at the last successful checkpoint |
 | Stairs and 20-second stops | Profile follows the height change. Verify both ascent and descent |
 | Long route | Check button response and UART reception while writing flash. Test FULL with a small LIMIT on empty test storage |
+
+### Host ellipsoid verification
+
+```sh
+g++ -std=c++11 -O1 tools/ellipsoid_test.cpp -o ellipsoid-test
+./ellipsoid-test
+```
+
+The test recovers known cross-axis distortions and offsets, then checks that outliers, planar samples and empty input leave the last accepted calibration unchanged.
 
 ### Host gyroscope verification
 

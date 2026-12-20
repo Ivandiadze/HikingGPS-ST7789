@@ -84,7 +84,7 @@ void profile(){
 #include "views.h"
 void renderPage(){
  memset(frame,0,sizeof frame);
- if(calibrating)return view_calibrate();
+ if(calibrating || calResult)return view_calibrate();
  if(menu==STOP)return flashErr?view_save_failed():view_stop_save();
  if(menu==CONFIRM_DELETE)return flashErr?view_delete_failed():view_delete_cancel();
  if(menu==SAVED)return view_saved_return();

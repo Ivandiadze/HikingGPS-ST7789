@@ -1,6 +1,9 @@
 #include "compass_filter.h"
 CompassState compassState=CompassState::WAIT;
 bool gyroBridge=false;
+int calSeconds=30;
+const char* calResult=nullptr;
+uint32_t calFinished=0;
 #ifndef HOST_TEST
 #include <Arduino.h>
 #include "config.h"
@@ -133,25 +136,70 @@ bool fetch(int a,int r,uint8_t *b,int n){
  return Wire.readBytes(b,n)==n;
 }
 int ident(int a,int r){uint8_t v;return fetch(a,r,&v,1)?v:-1;}
-struct Calibration {float offset[3],gain[3];uint8_t chip;} cal;
-bool calibrating;
-float lo[3],hi[3];
+#include "ellipsoid.h"
+struct LegacyCalibration {float offset[3],gain[3];uint8_t chip;};
+MagCalibration cal={};
+EllipsoidFit fitData;
+bool calibrating,ellipsoidActive;
 uint32_t started;
+void loadCalibration(){
+ MagCalibration savedCal={};
+ if(prefs.getBytesLength("mag3d")==sizeof savedCal &&
+    prefs.getBytes("mag3d",&savedCal,sizeof savedCal)==sizeof savedCal &&
+    savedCal.chip==mag && savedCal.valid()){
+  cal=savedCal;ellipsoidActive=true;return;
+ }
+ LegacyCalibration old={};
+ if(prefs.getBytesLength("cal")!=sizeof old ||
+    prefs.getBytes("cal",&old,sizeof old)!=sizeof old || old.chip!=mag)return;
+ for(int i=0;i<3;i++){
+  savedCal.center[i]=old.offset[i];
+  for(int j=0;j<3;j++)savedCal.matrix[i][j]=i==j?old.gain[i]:0;
+ }
+ savedCal.chip=old.chip;
+ if(savedCal.valid())cal=savedCal;
+}
+void startCalibration(){
+ fitData.count=0;fitData.rms=0;
+ calResult=nullptr;calibrating=true;started=now;calSeconds=30;
+ fusion.angle=NAN;
+ Serial.println("MAGCAL START");
+}
+void finishCalibration(){
+ calibrating=false;
+ MagCalibration next={};
+ calResult=fitData.fit(mag,next);
+ if(next.valid()){
+  if(prefs.putBytes("mag3d",&next,sizeof next)==sizeof next){
+   cal=next;ellipsoidActive=true;
+  }else calResult="STORAGE";
+ }
+ calFinished=now;
+ Serial.printf("MAGCAL RESULT=%s N=%d RMS=%.4f\n",calResult,fitData.count,fitData.rms);
+}
 void sensorsBegin(){
- for(int a:{0x68,0x69})if(ident(a,117)==0x68)imu=a;
- if(imu){reg(imu,107,0);delay(30);reg(imu,106,0);reg(imu,55,2);delay(10);}
- // MPU6050: all axes on, 42 Hz DLPF, 1 kHz / 10, +/-500 dps, +/-2 g.
- gyroEnabled=imu && reg(imu,108,0) && reg(imu,26,3) && reg(imu,25,9) &&
-             reg(imu,27,8) && reg(imu,28,0) && ident(imu,27)==8;
+ // The IMU can still be waking up when the ESP32 resets.
+ for(int attempt=0;attempt<5 && !gyroEnabled;attempt++){
+  if(attempt)delay(50);
+  for(int a:{0x68,0x69}){
+   if(!probe(a) || ident(a,117)!=0x68 || !reg(a,107,0))continue;
+   delay(30);
+   if(!reg(a,106,0) || !reg(a,55,2))continue;
+   delay(10);
+   imu=a;
+   // 42 Hz DLPF, 1 kHz / 10, +/-500 dps, +/-2 g.
+   gyroEnabled=reg(a,108,0) && reg(a,26,3) && reg(a,25,9) &&
+               reg(a,27,8) && reg(a,28,0) && ident(a,27)==8;
+   if(gyroEnabled)break;
+  }
+ }
  for(int a=8;a<120;a++)if(probe(a))Serial.printf("I2C %02X\n",a);
  mag=Magnetometer::begin(ident,reg);
  Serial.printf("MAG=%02X MODEL=%s\n",mag,Magnetometer::name(mag));
  baro=ident(119,208)==0x55 && bmp.begin(BMP085_STANDARD);
  prefs.begin("hike",false);
- prefs.getBytes("cal",&cal,sizeof cal);
- calibrating=imu && mag && !digitalRead(MODE_PIN);
- started=millis();
- for(int i=0;i<3;i++){lo[i]=32768;hi[i]=-32768;}
+ loadCalibration();
+ if(imu && mag && !digitalRead(MODE_PIN)){now=millis();startCalibration();}
 }
 float acc[3],rate[3],raw[3];
 bool imuOK,magOK;
@@ -176,29 +224,24 @@ void compass(){
  heading=NAN;
  compassState=CompassState::SENSOR;
  magOK=mag && Magnetometer::sample(mag,fetch,raw,&magStatus);
- if(!imuOK || !magOK)return;
- float g[3],m[3];
- for(int i=0;i<3;i++){
-  if(calibrating){lo[i]=min(lo[i],raw[i]);hi[i]=max(hi[i],raw[i]);}
- }
  if(calibrating){
-  if(now-started<30000)return;
-  calibrating=false;
-  Calibration c={}; c.chip=mag;
-  for(int i=0;i<3;i++){
-    if(hi[i]-lo[i]<200)return;
-    c.offset[i]=(hi[i]+lo[i])/2;c.gain[i]=2/(hi[i]-lo[i]);
-  }
-  cal=c;prefs.putBytes("cal",&cal,sizeof cal);return;
+  if(magOK)fitData.add(raw);
+  calSeconds=30-int((now-started)/1000);
+  if(now-started>=30000)finishCalibration();
+  return;
  }
+ if(!imuOK || !magOK)return;
+ fusion.checkMotion(raw);
+ float g[3],m[3],corrected[3];
  if(cal.chip!=mag){compassState=CompassState::CAL;return;}
  if(gyroOK && fusion.state!=CompassState::OK){
   compassState=fusion.state;return;
  }
+ cal.apply(raw,corrected);
  for(int i=0;i<3;i++){
   int j=abs(MAG_AXIS[i])-1;
   g[i]=gyroOK?fusion.gravity[i]:acc[i];
-  m[i]=(raw[j]-cal.offset[j])*cal.gain[j]*(MAG_AXIS[i]<0?-1:1);
+  m[i]=corrected[j]*(MAG_AXIS[i]<0?-1:1);
  }
  float norm=sqrt(sq(g[0])+sq(g[1])+sq(g[2]));
  if(!CompassFilter::plausibleG(norm)){compassState=CompassState::MOTION;return;}
@@ -240,6 +283,7 @@ void sample(){
  }
  Serial.printf("UP=%lu SKY=%d USED=%d HDOP=%.2f MODE=%d ",now/1000,sky.view()?sky.visible:-1,
                sky.gga()?sky.used:-1,sky.gga()?sky.hdop:-1.f,sky.gotGsa&&sky.fresh(sky.lastGsa)?sky.mode:-1);
+ Serial.printf("CAL=%s N=%d ",ellipsoidActive?"ELLIPSOID":cal.chip?"LEGACY":"NONE",fitData.count);
  Serial.printf("TFT_INIT=1 FS=%d ROT=%d ",FSYS.totalBytes()>0,TFT_ROTATION);
  Serial.printf("GYRO=%s HDG=%.1f ",!gyroEnabled?"OFF":!gyroOK?"ERROR":fusion.ready?"READY":"WAIT",heading);
  Serial.printf("MPU=%02X MAG=%02X BMP=%d NMEA=%lu fix=%d V=%.3f points=%u\n",imu,mag,baro,gps.charsProcessed(),fixed,volts,st.n);
@@ -277,7 +321,19 @@ void setup(){
 void loop(){
  static uint32_t ui=0,sense=0;
  now=millis();readGPS();
- if(mounted)buttons();
+ if(calResult && now-calFinished>=3500)calResult=nullptr;
+ // Explicit local USB command, accepted only outside recording and navigation.
+ static char cmd[16];
+ static unsigned len=0;
+ while(Serial.available()){
+  int ch=Serial.read();
+  if(ch=='\r'||ch=='\n'){
+   if(len==7 && !memcmp(cmd,"CAL MAG",7) && !active && !back && !calibrating &&
+      menu==NORMAL && imu && mag)startCalibration();
+   len=0;
+  }else if(len<sizeof cmd)cmd[len++]=char(ch);
+ }
+ if(mounted && !calResult)buttons();
  if(dirty && now-lastSave>=SAVE_MS)checkpoint();
  if(now-sense>=1000){sense=now;sample();}
  static uint32_t gyroTick=0;

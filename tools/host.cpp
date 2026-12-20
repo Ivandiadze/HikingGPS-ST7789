@@ -245,6 +245,9 @@ void setupCase(int n){
 #include "fixtures.inc"
 int main(){
  checks();
+ setupCase(26);
+ calResult="OK";draw();
+ calResult="COVERAGE";draw();calResult=nullptr;
  setupCase(37);
  uint8_t previous[7200]={};
  for(auto reason:{CompassState::CAL,CompassState::TILT,CompassState::SENSOR,CompassState::MOTION,CompassState::FIELD,CompassState::LIMIT,CompassState::WAIT}){
