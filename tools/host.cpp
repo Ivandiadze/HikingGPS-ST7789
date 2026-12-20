@@ -91,7 +91,7 @@ struct Adafruit_ST7789 {
   assert(SPI.phase==2&&w==240&&h==240&&mode==SPI_MODE3);
   SPI.phase=3;
  }
- void setRotation(int rotation){assert(SPI.phase==3&&rotation==0);SPI.phase=4;}
+ void setRotation(int rotation){assert(SPI.phase==3&&rotation==2);SPI.phase=4;}
  void setSPISpeed(unsigned hz){assert(SPI.phase==4&&hz==20000000);SPI.phase=5;}
  void startWrite(){assert(SPI.phase==5);}
  void endWrite(){}
@@ -165,7 +165,7 @@ void checks(){
  feedSentence("GPGGA,120000.00,,,,,0,00,99.99,,,,,,");
  assert(sky.gga()&&sky.used==0&&isnan(sky.gpsAlt));
  puts("Empty and truncated NMEA satellite fields OK");
- beginPanel();assert(SPI.phase==5&&TFT_BL==-1);puts("Factory ZJY SPI pins, mode and init order OK");
+ beginPanel();assert(SPI.phase==5&&TFT_BL==-1);puts("Factory ZJY SPI pins, mode, 180 degree rotation and init order OK");
  puts("Controls, storage, navigation, geometry and freshness OK");
 }
 void setupCase(int n){

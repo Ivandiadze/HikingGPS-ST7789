@@ -130,15 +130,15 @@ Built for the stock seven-pin panel with `pio run -e c3` and LIMIT=4096. All fou
 | Resource | Used | Budget | Usage |
 | --- | ---: | ---: | ---: |
 | Static RAM | 76,036 B | 327,680 B | 23.2% |
-| Application flash | 504,876 B | 1,310,720 B | 38.5% |
+| Application flash | 504,898 B | 1,310,720 B | 38.5% |
 
 [Download the application image](bin/firmware.bin) · [SHA-256 manifest](SHA256.txt)
 
-`fbec7815e11aebde580d44177ac85279f3f6809cd80b1018f00029e3b87e71c9`
+`e35d1f186dcf9fb0aaaa62eb76e5261193318b5f5618ea2fde4e409eb2e5f724`
 
 The application image matches the PlatformIO output byte for byte. esptool validated its checksum and embedded hash. Use PlatformIO for the first upload to a blank board so the bootloader and partition table are included. Preserve existing LittleFS data.
 
-Before testing, match the six connections to the diagram above. The panel uses dedicated SPI mode 3 with a 20 MHz pixel clock. On reset the USB console prints `ZJY-IPS130-V2.0 SPI3 SCLK=7 MOSI=10 RES=21 DC=20 CS=-1 BLK=-1 pixelHz=20000000`. This identifies the build even though the write-only panel cannot acknowledge initialization. With rotation 0 and no extra offsets, verify all four margins, black background and white text. Cycle through all five pages and check for clipping, flicker or stalled GPS input. See [bench tests](#bench-tests).
+Before testing, match the six connections to the diagram above. The panel uses dedicated SPI mode 3 with a 20 MHz pixel clock. On reset the USB console prints `ZJY-IPS130-V2.0 SPI3 SCLK=7 MOSI=10 RES=21 DC=20 CS=-1 BLK=-1 pixelHz=20000000 rotation=2`. This identifies the build even though the write-only panel cannot acknowledge initialization. The controller rotates all pages 180° (ROT=2). Gallery previews remain upright in logical screen coordinates. With no extra offsets, verify all four margins, black background and white text. Cycle through all five pages and check for clipping, flicker or stalled GPS input. See [bench tests](#bench-tests).
 
 [Unified UI and host tests](docs/StatusUI.md) · [Rendering notes](docs/ST7789.md) · [59 frames](docs/screens) · [Offline viewer](docs/Viewer.html) · [GPS screens](docs/Satellites.png)
 
@@ -190,7 +190,7 @@ Keep the device still for at least 3 seconds after each reset. The MPU6050 uses 
 
 The filter uses the tilt-corrected yaw rate and corrects toward magnetic north along the shortest arc every 100 ms. It discards predictions after a timing gap or more than 500 ms without a valid magnetic reference. Until gyro calibration succeeds, the original magnetic heading remains available with a calibrated compass.
 
-USB bench check on ESP32-C3 with 4 MB flash passed write verification. The log showed GYRO=READY, MPU=68, MAG=2C, BMP=1, FS=1 and increasing NMEA counts. HDG was unavailable and the GPS had no fix during this check. Verify the battery divider, calibrate the compass and check turns, tilt and north crossing on the physical unit.
+Earlier sensor bench check on ESP32-C3 with 4 MB flash passed write verification. The log showed GYRO=READY, MPU=68, MAG=2C, BMP=1, FS=1 and increasing NMEA counts. HDG was unavailable and the GPS had no fix during this check. Verify the battery divider, calibrate the compass and check turns, tilt and north crossing on the physical unit.
 
 ### Compass and elevation
 

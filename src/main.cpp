@@ -212,7 +212,7 @@ void sample(){
  }
  Serial.printf("UP=%lu SKY=%d USED=%d HDOP=%.2f MODE=%d ",now/1000,sky.view()?sky.visible:-1,
                sky.gga()?sky.used:-1,sky.gga()?sky.hdop:-1.f,sky.gotGsa&&sky.fresh(sky.lastGsa)?sky.mode:-1);
- Serial.printf("TFT_INIT=1 FS=%d ",FSYS.totalBytes()>0);
+ Serial.printf("TFT_INIT=1 FS=%d ROT=%d ",FSYS.totalBytes()>0,TFT_ROTATION);
  Serial.printf("GYRO=%s HDG=%.1f ",!gyroEnabled?"OFF":!gyroOK?"ERROR":fusion.ready?"READY":"WAIT",heading);
  Serial.printf("MPU=%02X MAG=%02X BMP=%d NMEA=%lu fix=%d V=%.3f points=%u\n",imu,mag,baro,gps.charsProcessed(),fixed,volts,st.n);
 }
@@ -240,8 +240,8 @@ void setup(){
  analogSetPinAttenuation(BAT_PIN,ADC_11db);
  Wire.begin(SDA_PIN,SCL_PIN,400000);Wire.setTimeOut(12);
  beginPanel();
- Serial.printf("ZJY-IPS130-V2.0 SPI3 SCLK=%d MOSI=%d RES=%d DC=%d CS=%d BLK=%d pixelHz=%u\n",
-               TFT_SCLK,TFT_MOSI,TFT_RST,TFT_DC,TFT_CS,TFT_BL,TFT_HZ);
+ Serial.printf("ZJY-IPS130-V2.0 SPI3 SCLK=%d MOSI=%d RES=%d DC=%d CS=%d BLK=%d pixelHz=%u rotation=%d\n",
+               TFT_SCLK,TFT_MOSI,TFT_RST,TFT_DC,TFT_CS,TFT_BL,TFT_HZ,TFT_ROTATION);
  sensorsBegin();
  mounted=FSYS.begin(false);
  flashErr=!mounted || !loadTrack(draft);
