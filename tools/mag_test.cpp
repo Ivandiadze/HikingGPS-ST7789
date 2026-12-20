@@ -43,10 +43,13 @@ int main(){
  regs[QMC_P][9]=1;
  check(QMC_P,1,little);
  regs[QMC_P][6]=1;
+ const char* reason=nullptr;
  regs[QMC_P][9]=0;
- assert(!sample(QMC_P,block,xyz));
+ assert(!sample(QMC_P,block,xyz,&reason) && !strcmp(reason,"NOT_READY"));
  regs[QMC_P][9]=3;
- assert(!sample(QMC_P,block,xyz));
+ assert(!sample(QMC_P,block,xyz,&reason) && !strcmp(reason,"OVERFLOW"));
+ regs[QMC_P][9]=-1;
+ assert(!sample(QMC_P,block,xyz,&reason) && !strcmp(reason,"IO"));
  regs[QMC_P][0]=-1;
  regs[QMC_L][13]=255;
  assert(begin(rd,wr)==QMC_L && rd(QMC_L,11)==1 && rd(QMC_L,9)==0x15);

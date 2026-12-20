@@ -156,12 +156,12 @@ Built for the stock seven-pin panel with `pio run -e c3` and LIMIT=4096. All fou
 
 | Resource | Used | Budget | Usage |
 | --- | ---: | ---: | ---: |
-| Static RAM | 76,036 B | 327,680 B | 23.2% |
-| Application flash | 504,898 B | 1,310,720 B | 38.5% |
+| Static RAM | 76,116 B | 327,680 B | 23.2% |
+| Application flash | 507,236 B | 1,310,720 B | 38.7% |
 
 [Download the application image](bin/firmware.bin) · [SHA-256 manifest](SHA256.txt)
 
-`e35d1f186dcf9fb0aaaa62eb76e5261193318b5f5618ea2fde4e409eb2e5f724`
+`3e8e444a293fe0e969f00537cc46eca4bbf9c69fa395c7302f0bb1e7ca0ae505`
 
 The application image matches the PlatformIO output byte for byte. esptool validated its checksum and embedded hash. Use PlatformIO for the first upload to a blank board so the bootloader and partition table are included. Preserve existing LittleFS data.
 
@@ -213,11 +213,29 @@ Return mode targets the recorded points in reverse order. The arrow shows the di
 
 ### Gyroscope stabilization
 
-Keep the device still for at least 3 seconds after each reset. The MPU6050 uses the [250 degrees/s range](https://invensense.tdk.com/wp-content/uploads/2015/02/MPU-6000-Register-Map.pdf#page=14). The firmware estimates zero rate over 100 stable samples at approximately 50 Hz. Movement delays calibration. Steady rotation around the vertical axis can be mistaken for bias. Restart on a stationary surface if the arrow drifts.
+After each reset, rest the device on a stationary surface for about 5 seconds. Wait for `GYRO=READY` in the USB log. Movement restarts the 100-sample bias estimate. A steady rotation can be mistaken for bias. During startup the calibrated magnetic compass can still supply headings.
 
-The filter uses the tilt-corrected yaw rate and corrects toward magnetic north along the shortest arc every 100 ms. It discards predictions after a timing gap or more than 500 ms without a valid magnetic reference. Until gyro calibration succeeds, the original magnetic heading remains available with a calibrated compass.
+The MPU6050 runs at [±500 °/s, 65.5 counts per °/s](https://esp32.iptek.web.id/files/MPU-6050-Register-Map-and-Descriptions.pdf#page=33). The firmware samples motion at about 50 Hz and estimates the direction of gravity from rotation and filtered acceleration. It learns the resting acceleration magnitude to accommodate mounting offsets. Magnetic corrections follow the shortest arc across north at about 10 Hz.
 
-Earlier sensor bench check on ESP32-C3 with 4 MB flash passed write verification. The log showed GYRO=READY, MPU=68, MAG=2C, BMP=1, FS=1 and increasing NMEA counts. HDG was unavailable and the GPS had no fix during this check. Verify the battery divider, calibrate the compass and check turns, tilt and north crossing on the physical unit.
+**GYRO** on the compass replaces the cardinal label while the gyro carries the last valid magnetic reference through a short disturbance. The limit is 1.5 s. Excessive tilt, saturation, IMU loss or a timing gap can end prediction earlier. The UI hides an invalid heading immediately and defers the specific warning for 300 ms after the last good heading. These warnings do not start calibration.
+
+| Compass message | Action |
+| --- | --- |
+| WAIT / COMPASS | Allow a fresh reading |
+| TILT / LEVEL GPS | Bring the top edge back toward horizontal |
+| MOTION / HOLD STILL | Pause until acceleration settles |
+| TURN / SLOWER | Reduce angular speed |
+| CHECK / SENSOR | Check MAGSTAT, power and I²C wiring |
+| WEAK / MAG FIELD | Check orientation and nearby magnetic materials |
+| CALIBRATE / MAG | No matching calibration. Follow [Calibration](#calibration) |
+
+#### Live motion diagnostics
+
+Open native USB CDC at 115200 baud. Each `IMU` line reports time in milliseconds, XYZ acceleration `A` in g, XYZ rates `W` in °/s before bias subtraction, raw magnetometer XYZ counts `M` and heading `H` in degrees. A missing reading appears as `nan`.
+
+- `SRC` indicates FUSED, MAG, GYRO or NONE. `WHY` describes the current magnetic update. `EVT` captures the last motion exception since the previous report.
+- `MAGSTAT` distinguishes OK, ABSENT, IO, NOT_READY and OVERFLOW. `QUIET` counts stable samples up to 100. `REST` reports the estimated resting magnitude in g. `FS_DPS=500` indicates that the gyro range register passed readback.
+- In a 50-second USB test after gyro startup, 496 of 500 reports used fusion and four used gyro prediction (two MOTION, two FIELD). All 500 had a finite heading. An earlier moving startup showed overflow events and heading loss before bias calibration completed. Check for magnetic interference if overflow recurs. Absolute heading accuracy still needs a field reference.
 
 ### Compass and elevation
 
@@ -278,7 +296,7 @@ g++ -std=c++11 -O1 tools/gyro_test.cpp -o gyro-test
 ./gyro-test
 ```
 
-Tests cover stationary offsets measured on the bench, movement rejection, turns, roll, north crossing, timeout and magnetic fallback.
+Tests cover measured offsets in both orientations, 400 °/s turns, acceleration spikes, roll, north crossing, gyro timeout, tilt, saturation and magnetic fallback.
 
 ### Host magnetometer verification
 

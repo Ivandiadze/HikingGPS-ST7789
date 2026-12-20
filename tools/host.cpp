@@ -183,7 +183,7 @@ void setupCase(int n){
   if(n==30){heading=NAN;path[1]=xy(-70,70);}
   if(n==41){heading=5;path[0]=xy(0,-1110);path[1]=xy(-86.0,-63.9);path[2]=xy(20,30,0,1);st.n=3;}
   break;
- case 4:case 37:page=1;if(n==37)heading=NAN;break;
+ case 4:case 37:page=1;if(n==37){heading=NAN;compassState=CompassState::CAL;}break;
  case 5:case 55:page=3;altitude=1273;st.up=n==5?785:705;st.down=242;break;
  case 7:case 33:case 49:st.n=0;active=false;fixed=n!=33;flashErr=n==49;break;
  case 8:case 56:sky.gotGga=false;if(n==56)altitude=volts=NAN;break;
@@ -216,6 +216,17 @@ void setupCase(int n){
 #include "fixtures.inc"
 int main(){
  checks();
+ setupCase(37);
+ uint8_t previous[7200]={};
+ for(auto reason:{CompassState::CAL,CompassState::TILT,CompassState::SENSOR,CompassState::MOTION,CompassState::FIELD,CompassState::LIMIT,CompassState::WAIT}){
+  compassState=reason;
+  draw();
+  assert(memcmp(frame,previous,sizeof previous));
+  memcpy(previous,frame,sizeof previous);
+ }
+ setupCase(4);draw();memcpy(previous,frame,sizeof previous);
+ gyroBridge=true;draw();assert(memcmp(frame,previous,sizeof previous));gyroBridge=false;
+ puts("Compass warnings and gyro-only indicator OK");
  FILE *file=fopen("frames.raw","wb");assert(file);
  for(int n=1;n<=59;n++){
   setupCase(n);fixture(n);

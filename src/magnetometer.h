@@ -24,7 +24,9 @@ uint8_t begin(Read rd, Write wr) {
 }
 
 template<class Fetch>
-bool sample(uint8_t chip, Fetch readBytes, float raw[3]) {
+bool sample(uint8_t chip, Fetch readBytes, float raw[3], const char** diagnostic=nullptr) {
+ if(diagnostic)*diagnostic="IO";
+ auto overflow=[&](){if(diagnostic)*diagnostic="OVERFLOW";return false;};
  uint8_t b[6];
  if(chip==HMC) {
   if(!readBytes(chip,3,b,6)) return false;
@@ -32,19 +34,26 @@ bool sample(uint8_t chip, Fetch readBytes, float raw[3]) {
   for(int i=0;i<3;i++) {
    int k=index[i];
    raw[i]=int16_t(b[k]*256+b[k+1]);
-   if(raw[i]==-4096) return false;
+   if(raw[i]==-4096) return overflow();
   }
  } else {
   if(chip!=QMC_P && chip!=QMC_L) return false;
   uint8_t status;
-  if(!readBytes(chip,chip==QMC_P?9:6,&status,1) || !(status&1)) return false;
+  if(!readBytes(chip,chip==QMC_P?9:6,&status,1)) return false;
+  if(!(status&1)){
+   if(status&2)return overflow();
+   if(diagnostic)*diagnostic="NOT_READY";
+   return false;
+  }
   // Drain even on overflow so the L variant can refresh its registers.
-  if(!readBytes(chip,chip==QMC_P?1:0,b,6) || (status&2)) return false;
+  if(!readBytes(chip,chip==QMC_P?1:0,b,6)) return false;
+  if(status&2)return overflow();
   for(int i=0;i<3;i++) {
    raw[i]=int16_t(b[2*i+1]*256+b[2*i]);
-   if(chip==QMC_P && (raw[i]<-30000 || raw[i]>30000)) return false;
+   if(chip==QMC_P && (raw[i]<-30000 || raw[i]>30000)) return overflow();
   }
  }
+ if(diagnostic)*diagnostic="OK";
  return true;
 }
 }

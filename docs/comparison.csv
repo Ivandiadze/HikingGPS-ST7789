@@ -35,7 +35,7 @@ frame,different_pixels,white_iou
 34_map_empty.png,3240,0.479
 35_profile_empty.png,3263,0.475
 36_no_baro.png,2998,0.555
-37_no_compass.png,5618,0.328
+37_no_compass.png,6369,0.273
 38_map_wait.png,2765,0.532
 39_map_lost.png,3232,0.395
 40_map_gap.png,4058,0.317

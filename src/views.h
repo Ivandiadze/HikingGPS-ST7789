@@ -41,7 +41,7 @@ void view_compass(){
   textBox(124,132,141,150,18,100,1,"E",false);
   pointerBox(53,102,105,126,heading,true);
   textBox(37,129,123,161,35,100,1,field_heading(),false);
-  textBox(50,165,110,182,18,100,1,field_compass_point(),false);
+  textBox(50,165,110,182,18,100,1,gyroBridge?"GYRO":field_compass_point(),false);
   textBox(162,86,231,104,14,100,1,"ASC");
   textBox(162,109,231,135,23,100,1,field_asc());
   box(163,145,68,1);
@@ -243,8 +243,18 @@ void view_no_compass(){
   box(163,145,68,1);
   textBox(162,158,231,176,14,100,1,"DESC");
   textBox(162,181,231,207,23,100,1,field_desc());
-  textBox(36,111,125,133,17,100,1,"CHECK",false);
-  textBox(38,136,122,153,15,100,1,"MAG / CAL",false);
+  const char *top="WAIT",*bottom="COMPASS";
+  switch(compassState){
+   case CompassState::SENSOR: top="CHECK";bottom="SENSOR";break;
+   case CompassState::CAL: top="CALIBRATE";bottom="MAG";break;
+   case CompassState::TILT: top="TILT";bottom="LEVEL GPS";break;
+   case CompassState::MOTION: top="MOTION";bottom="HOLD STILL";break;
+   case CompassState::FIELD: top="WEAK";bottom="MAG FIELD";break;
+   case CompassState::LIMIT: top="TURN";bottom="SLOWER";break;
+   default:break;
+  }
+  textBox(36,111,125,133,17,100,1,top,false);
+  textBox(38,136,122,153,15,100,1,bottom,false);
   textBox(39,160,119,178,20,100,1,"--",false);
 }
 void view_map_wait(){
