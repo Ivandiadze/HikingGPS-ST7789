@@ -157,11 +157,11 @@ Built for the stock seven-pin panel with `pio run -e c3` and LIMIT=4096. All fou
 | Resource | Used | Budget | Usage |
 | --- | ---: | ---: | ---: |
 | Static RAM | 76,116 B | 327,680 B | 23.2% |
-| Application flash | 507,746 B | 1,310,720 B | 38.7% |
+| Application flash | 507,434 B | 1,310,720 B | 38.7% |
 
 [Download the application image](bin/firmware.bin) · [SHA-256 manifest](SHA256.txt)
 
-`fba3c85db780b3f58532c9e3b4c1e7c5dae54f90eef5c1883054a46a0c651876`
+`4f41f74e00a1d7d6bca2a8033dbe4c00dac76de9fb14240edb7bff607e6b534a`
 
 The application image matches the PlatformIO output byte for byte. esptool validated its checksum and embedded hash. Use PlatformIO for the first upload to a blank board so the bootloader and partition table are included. Preserve existing LittleFS data.
 
@@ -239,9 +239,9 @@ Open native USB CDC at 115200 baud. Each `IMU` line reports time in milliseconds
 
 ### Compass and elevation
 
-![Compass with a solid north tip and an outlined south tail](docs/screens/04_compass.png)
+![Compass with a fixed forward pointer and rotating bezel](docs/screens/04_compass.png)
 
-The solid needle tip points north and the hollow, flat-ended tail points south. The cardinal letters rotate around the dial and stay upright. Facing east puts north on the left. With zero declination the reference is magnetic north. The return screen keeps its numerical heading and waypoint arrow.
+The fixed pointer faces the top of the case. Read the current heading at its tip. The bezel turns opposite to the device, with ticks every 5° and upright cardinal letters. Facing east places E at the top and N on the left. With zero declination the reference is magnetic north. The return screen keeps its numerical heading and waypoint arrow.
 
 The compass uses the accelerometer for tilt compensation. The heading requires correct sensor axes, calibration and local declination. Ascent and descent appear in the right column; moving time remains in the shared header. Elevation plots barometric height in point order, with the current altitude above the profile. The firmware smooths readings over roughly seven seconds and accumulates ascent and descent in increments of at least 3 m.
 

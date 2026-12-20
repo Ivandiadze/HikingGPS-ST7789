@@ -141,19 +141,35 @@ void checks(){
   int x=57+round(29*sin(radians(a))),y=137-round(29*cos(radians(a)));
   assert(frame[y*30+x/8]&(128>>(x%8)));
  }
- // In the east-facing case the north tip must be on the left.
  auto lit=[](int x,int y){return (frame[y*30+x/8]&(128>>(x%8)))!=0;};
+ memset(frame,0,sizeof frame);
+ compassNeedle();
+ assert(lit(80,101)&&lit(80,120)&&lit(80,142)&&!lit(80,162)&&lit(80,179));
+ uint8_t needle[7200];memcpy(needle,frame,sizeof frame);
  for(int h=0;h<360;h++){
   memset(frame,0,sizeof frame);
-  compassNeedle(h);
-  float nx=-sin(radians(h)),ny=-cos(radians(h));
-  auto axisPixel=[&](int along){
-   return lit(80+roundf(along*nx),142+roundf(along*ny));
-  };
-  assert(axisPixel(39) && axisPixel(20) && !axisPixel(-20) && axisPixel(-35));
-  assert(lit(80,142));
+  compassDial(h);
+  for(int y=101;y<=179;y++)for(int x=69;x<=91;x++)
+   assert(lit(x,y)==bool(needle[y*30+x/8]&(128>>(x%8))));
+  // Every major tick must track its bearing, including between cardinals.
+  for(int d=0;d<360;d+=30){
+   float a=radians(d-h);
+   assert(lit(80+roundf(62*sinf(a)),142-roundf(62*cosf(a))));
+  }
  }
- puts("North tip and south tail across 360 headings OK");
+ const char *cardinals[]={"N","E","S","W"};
+ for(int i=0;i<4;i++){
+  memset(frame,0,sizeof frame);
+  compassDial(i*90);
+  uint8_t dial[7200];memcpy(dial,frame,sizeof frame);
+  memset(frame,0,sizeof frame);
+  textBox(72,83,88,97,17,100,1,cardinals[i]);
+  textBox(20,135,36,149,17,100,1,cardinals[(i+3)%4]);
+  for(int y=83;y<=149;y++)for(int x=20;x<=88;x++)
+   if((x>=72&&y<=97)||(x<=36&&y>=135))
+    assert(lit(x,y)==bool(dial[y*30+x/8]&(128>>(x%8))));
+ }
+ puts("Fixed needle, rotating ticks and cardinal bearings OK");
  assert(!strcmp(angleText(359.9),"000~")&&wrap360(1-359)==2);
  pos=xy(0,0);path[0]=xy(-100,0);heading=315;fixed=back=true;st.n=1;target=0;
  assert(fabs(direction()-315)<.01);target=-1;assert(!validTarget());

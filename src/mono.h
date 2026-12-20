@@ -100,28 +100,26 @@ void pointerBox(int l,int t,int r,int b,float deg){
   line(X[0],Y[0],X[k],Y[k]);line(X[2],Y[2],X[k],Y[k]);
  }
 }
-void rose(){
+// The bezel moves counterclockwise as the case turns clockwise.
+void rose(float course=0){
  disc(80,142,72);disc(80,142,70,false);
- for(int d=0;d<360;d+=10){
-  float x=sinf(radians(d)),y=-cosf(radians(d));
-  int k=d%90?66:62;
-  line(80+roundf(x*k),142+roundf(y*k),80+roundf(x*71),142+roundf(y*71),d%90?1:2);
+ for(int d=0;d<360;d+=5){
+  float a=radians(d-course),x=sinf(a),y=-cosf(a);
+  int k=d%30==0?62:d%10==0?65:68;
+  line(80+roundf(x*k),142+roundf(y*k),80+roundf(x*71),142+roundf(y*71),d%30?1:2);
  }
 }
 
-// Screen up is the top of the case. North rotates opposite to device yaw.
-void compassNeedle(float course){
- float a=radians(-course),nx=sinf(a),ny=-cosf(a);
- // Project each pixel into the needle frame. The north blade is solid,
- // the south blade has an open center and a flat end.
- for(int y=-41;y<=41;y++)for(int x=-41;x<=41;x++){
-  float along=x*nx+y*ny,across=fabsf(x*ny-y*nx);
-  if(along>=0){
-   if(along<=41 && across<=.55f+10*(41-along)/41)pixel(80+x,142+y);
-  }else if(along>=-37){
-   float width=10.5f+along*.18f;
-   if(across<=width && (across>=width-2.5f || along<=-34))pixel(80+x,142+y);
-  }
+// Fixed forward index, independent of heading and magnetic declination.
+void compassNeedle(){
+ for(int i=0;i<=41;i++){
+  int w=(10*i+22)/41;
+  box(80-w,101+i,2*w+1,1);
+ }
+ for(int i=1;i<=37;i++){
+  int w=10-(18*i)/100;
+  box(80-w,142+i,2*w+1,1);
+  if(i<34)box(83-w,142+i,2*w-5,1,false);
  }
  disc(80,142,8,false);
  disc(80,142,6);
@@ -129,13 +127,13 @@ void compassNeedle(float course){
  disc(80,142,1);
 }
 void compassDial(float course){
- rose();
+ rose(course);
  float a=radians(-course),x=sinf(a),y=-cosf(a);
- // Keep the letters upright and aligned with the two ends of the needle.
+ // The bearing at the top is the current course. Keep glyphs upright.
  for(const char* label:{"N","E","S","W"}){
   int cx=80+roundf(52*x),cy=142+roundf(52*y);
   textBox(cx-8,cy-7,cx+8,cy+7,17,100,1,label);
   float old=x;x=-y;y=old;
  }
- compassNeedle(course);
+ compassNeedle();
 }
