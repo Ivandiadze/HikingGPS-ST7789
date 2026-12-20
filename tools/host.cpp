@@ -141,6 +141,19 @@ void checks(){
   int x=57+round(29*sin(radians(a))),y=137-round(29*cos(radians(a)));
   assert(frame[y*30+x/8]&(128>>(x%8)));
  }
+ // In the east-facing case the north tip must be on the left.
+ auto lit=[](int x,int y){return (frame[y*30+x/8]&(128>>(x%8)))!=0;};
+ for(int h=0;h<360;h++){
+  memset(frame,0,sizeof frame);
+  compassNeedle(h);
+  float nx=-sin(radians(h)),ny=-cos(radians(h));
+  auto axisPixel=[&](int along){
+   return lit(80+roundf(along*nx),142+roundf(along*ny));
+  };
+  assert(axisPixel(39) && axisPixel(20) && !axisPixel(-20) && axisPixel(-35));
+  assert(lit(80,142));
+ }
+ puts("North tip and south tail across 360 headings OK");
  assert(!strcmp(angleText(359.9),"000~")&&wrap360(1-359)==2);
  pos=xy(0,0);path[0]=xy(-100,0);heading=315;fixed=back=true;st.n=1;target=0;
  assert(fabs(direction()-315)<.01);target=-1;assert(!validTarget());

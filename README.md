@@ -157,11 +157,11 @@ Built for the stock seven-pin panel with `pio run -e c3` and LIMIT=4096. All fou
 | Resource | Used | Budget | Usage |
 | --- | ---: | ---: | ---: |
 | Static RAM | 76,116 B | 327,680 B | 23.2% |
-| Application flash | 507,236 B | 1,310,720 B | 38.7% |
+| Application flash | 507,746 B | 1,310,720 B | 38.7% |
 
 [Download the application image](bin/firmware.bin) · [SHA-256 manifest](SHA256.txt)
 
-`3e8e444a293fe0e969f00537cc46eca4bbf9c69fa395c7302f0bb1e7ca0ae505`
+`fba3c85db780b3f58532c9e3b4c1e7c5dae54f90eef5c1883054a46a0c651876`
 
 The application image matches the PlatformIO output byte for byte. esptool validated its checksum and embedded hash. Use PlatformIO for the first upload to a blank board so the bootloader and partition table are included. Preserve existing LittleFS data.
 
@@ -217,7 +217,7 @@ After each reset, rest the device on a stationary surface for about 5 seconds. W
 
 The MPU6050 runs at [±500 °/s, 65.5 counts per °/s](https://esp32.iptek.web.id/files/MPU-6050-Register-Map-and-Descriptions.pdf#page=33). The firmware samples motion at about 50 Hz and estimates the direction of gravity from rotation and filtered acceleration. It learns the resting acceleration magnitude to accommodate mounting offsets. Magnetic corrections follow the shortest arc across north at about 10 Hz.
 
-**GYRO** on the compass replaces the cardinal label while the gyro carries the last valid magnetic reference through a short disturbance. The limit is 1.5 s. Excessive tilt, saturation, IMU loss or a timing gap can end prediction earlier. The UI hides an invalid heading immediately and defers the specific warning for 300 ms after the last good heading. These warnings do not start calibration.
+**GYRO** appears above ASC in the right column while the gyro carries the last valid magnetic reference through a short disturbance. The limit is 1.5 s. Excessive tilt, saturation, IMU loss or a timing gap can end prediction earlier. The UI hides an invalid heading immediately and defers the specific warning for 300 ms after the last good heading. These warnings do not start calibration.
 
 | Compass message | Action |
 | --- | --- |
@@ -238,6 +238,10 @@ Open native USB CDC at 115200 baud. Each `IMU` line reports time in milliseconds
 - In a 50-second USB test after gyro startup, 496 of 500 reports used fusion and four used gyro prediction (two MOTION, two FIELD). All 500 had a finite heading. An earlier moving startup showed overflow events and heading loss before bias calibration completed. Check for magnetic interference if overflow recurs. Absolute heading accuracy still needs a field reference.
 
 ### Compass and elevation
+
+![Compass with a solid north tip and an outlined south tail](docs/screens/04_compass.png)
+
+The solid needle tip points north and the hollow, flat-ended tail points south. The cardinal letters rotate around the dial and stay upright. Facing east puts north on the left. With zero declination the reference is magnetic north. The return screen keeps its numerical heading and waypoint arrow.
 
 The compass uses the accelerometer for tilt compensation. The heading requires correct sensor axes, calibration and local declination. Ascent and descent appear in the right column; moving time remains in the shared header. Elevation plots barometric height in point order, with the current altitude above the profile. The firmware smooths readings over roughly seven seconds and accumulates ascent and descent in increments of at least 3 m.
 

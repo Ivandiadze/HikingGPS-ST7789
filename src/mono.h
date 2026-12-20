@@ -74,10 +74,9 @@ const char *fmt(const char *pattern,...){
 }
 float wrap360(float a){return fmodf(fmodf(a,360)+360,360);}
 // Fit the rotated polygon, keeping its aspect ratio even on diagonals.
-void pointerBox(int l,int t,int r,int b,float deg,bool small=false){
+void pointerBox(int l,int t,int r,int b,float deg){
  float a=radians(deg),s=sinf(a),c=cosf(a);
  float x[]={0,38,0,-38},y[]={-54,41,23,41};
- if(small){x[1]=9;x[3]=-9;y[0]=-14;y[1]=y[3]=9;y[2]=5;}
  float left=100,right=-100,top=100,bottom=-100;
  for(int k=0;k<4;k++){
   float u=x[k]*c-y[k]*s,v=x[k]*s+y[k]*c;
@@ -108,4 +107,35 @@ void rose(){
   int k=d%90?66:62;
   line(80+roundf(x*k),142+roundf(y*k),80+roundf(x*71),142+roundf(y*71),d%90?1:2);
  }
+}
+
+// Screen up is the top of the case. North rotates opposite to device yaw.
+void compassNeedle(float course){
+ float a=radians(-course),nx=sinf(a),ny=-cosf(a);
+ // Project each pixel into the needle frame. The north blade is solid,
+ // the south blade has an open center and a flat end.
+ for(int y=-41;y<=41;y++)for(int x=-41;x<=41;x++){
+  float along=x*nx+y*ny,across=fabsf(x*ny-y*nx);
+  if(along>=0){
+   if(along<=41 && across<=.55f+10*(41-along)/41)pixel(80+x,142+y);
+  }else if(along>=-37){
+   float width=10.5f+along*.18f;
+   if(across<=width && (across>=width-2.5f || along<=-34))pixel(80+x,142+y);
+  }
+ }
+ disc(80,142,8,false);
+ disc(80,142,6);
+ disc(80,142,3,false);
+ disc(80,142,1);
+}
+void compassDial(float course){
+ rose();
+ float a=radians(-course),x=sinf(a),y=-cosf(a);
+ // Keep the letters upright and aligned with the two ends of the needle.
+ for(const char* label:{"N","E","S","W"}){
+  int cx=80+roundf(52*x),cy=142+roundf(52*y);
+  textBox(cx-8,cy-7,cx+8,cy+7,17,100,1,label);
+  float old=x;x=-y;y=old;
+ }
+ compassNeedle(course);
 }

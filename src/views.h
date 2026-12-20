@@ -34,14 +34,8 @@ void view_trail(){
 void view_compass(){
   statusHeader("COMPASS");
   box(157,65,1,161);
-  rose();
-  textBox(70,84,90,99,18,100,1,"N",false);
-  textBox(70,185,90,202,18,100,1,"S",false);
-  textBox(19,132,38,150,18,100,1,"W",false);
-  textBox(124,132,141,150,18,100,1,"E",false);
-  pointerBox(53,102,105,126,heading,true);
-  textBox(37,129,123,161,35,100,1,field_heading(),false);
-  textBox(50,165,110,182,18,100,1,gyroBridge?"GYRO":field_compass_point(),false);
+  compassDial(heading);
+  if(gyroBridge)textBox(162,63,231,80,14,100,1,"GYRO",false);
   textBox(162,86,231,104,14,100,1,"ASC");
   textBox(162,109,231,135,23,100,1,field_asc());
   box(163,145,68,1);

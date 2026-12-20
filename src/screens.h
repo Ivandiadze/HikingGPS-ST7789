@@ -25,10 +25,6 @@ float direction(){return wrap360(azimuth()-(isfinite(heading)?heading:0));}
 const char *angleText(float a){return isfinite(a)?fmt("%03d~",int(roundf(wrap360(a)))%360):"--";}
 const char *field_heading(){return angleText(heading);}
 const char *field_next_bearing(){return angleText(azimuth());}
-const char *field_compass_point(){
- static const char *names[]={"N","NE","E","SE","S","SW","W","NW"};
- return names[int((wrap360(heading)+22.5f)/45)%8];
-}
 const char *field_home(){
  float m=homeMetres();
  return m<1000?fmt("%.0f",m):fmt("%.*f",precisionKm(m),m/1000);
