@@ -2,7 +2,7 @@
 
 A two-button hiking GPS that records a trail, plots elevation and guides you back along the same route. It runs offline on a 4 MB ESP32-C3 SuperMini with a factory ZJY-IPS130-V2.0 panel (ST7789, 240 × 240), a NEO-6M receiver and a GY-87 sensor board.
 
-[Wiring](#wiring) · [Build and flash](#build-and-flash) · [Controls](#controls) · [Screens](#screens) · [Calibration](#calibration) · [Bench tests](#bench-tests)
+[Wiring](#wiring) · [Build and flash](#build-and-flash) · [Controls](#controls) · [Screens](#screens) · [Calibration](#calibration) · [Bench tests](#bench-tests) · [Полевые испытания](docs/Field-test-RU.md)
 
 ![Current ST7789 interface: recording, return, trail map, compass, elevation and GPS status](docs/StatusUI-preview.png)
 
@@ -15,7 +15,16 @@ A two-button hiking GPS that records a trail, plots elevation and guides you bac
 3. From the dashboard, tap **MODE** twice to open the map. Hold **ACTION** for 0.8 seconds and release to change the scale.
 4. Double-tap **ACTION** to finish. Confirm **SAVE**, then choose **RETURN** to retrace the route or **NEW** to prepare another recording.
 
-> **Bench build** — The ESP32-C3 release build and all four host suites passed. Physical ST7789 operation, sensor readings and field navigation remain unverified.
+> **Field test pending.** The 180° build was flashed and verified on ESP32-C3. In a subsequent USB check, the board reported ROT=2, FS=1, GYRO=READY, MPU=68, MAG=2C and BMP=1. GPS data arrived, but that sample showed no position fix. Compass accuracy, battery readings and return navigation still need field verification.
+
+## First field test
+
+Use a familiar open route with a known start and a measured 100 m outbound leg. Keep an independent navigation method available. **SAVE replaces the only saved route.** Check for a draft before starting.
+
+1. With the device stationary, wait for the gyro and inspect the heading at four cardinal directions. Check for a fixed 90° or 180° offset with the display in its final mounting position.
+2. On GPS STATUS record time to READY, satellites used / visible and HDOP. Wait for a stable fix before recording. If NO FIX persists, capture the [diagnostic fields](#gps-diagnostics).
+3. Record two stationary minutes, then walk the measured leg. Note drift, measured distance and any gaps. Save only if the previous route can be replaced.
+4. Choose RETURN, retrace the same path and note where ARRIVED appears. Check the saved route after restarting. Record results in the [Russian field checklist](docs/Field-test-RU.md).
 
 ## Wiring
 
