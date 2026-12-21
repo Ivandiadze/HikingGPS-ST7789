@@ -3,8 +3,12 @@ constexpr int SDA_PIN=4,SCL_PIN=5,GPS_RX=6,MODE_PIN=1,ACTION_PIN=3,BAT_PIN=0;
 constexpr int BAUD=9600, LIMIT=4096, DEBOUNCE=30, DOUBLE_MS=300, HOLD=800;
 constexpr unsigned SAVE_MS=60000, FIX_MS=2600, STEP_MS=15000;
 constexpr float STEP_M=10, MIN_SPEED=.55, MAX_SPEED=6, RADIUS=10, HOME_M=15;
-constexpr float QNH=101325, BAT_GAIN=2, DECLINATION=0, MOUNT=0;
-constexpr int AXIS[]={1,2,3}, MAG_AXIS[]={1,2,3}; // signed indices: forward, left, up
+constexpr float QNH=101325, BAT_GAIN=2, DECLINATION=0;
+// Enclosed HW-290. Signed native channels in case order: antenna, ACT side, screen.
+constexpr int AXIS[]={1,-2,-3}, MAG_AXIS[]={2,1,-3};
+// Native MPU6050 endpoints in g, measured on opposite faces of this unit.
+constexpr float ACC_MIN[]={-.96295f,-1.02754f,-1.19853f};
+constexpr float ACC_MAX[]={1.05274f,.99321f,.84483f};
 constexpr float ALT_STEP=3, FILTER_SEC=7;
 
 // Factory ZJY-IPS130-V2.0. Dedicated write-only SPI, no CS pin. Leave BLK open.

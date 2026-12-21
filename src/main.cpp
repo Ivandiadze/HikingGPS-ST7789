@@ -124,6 +124,7 @@ void readGPS(){
  if(fixed && now-lastFix>FIX_MS)loseFix();
 }
 #include "magnetometer.h"
+#include "attitude.h"
 
 CompassFilter fusion;
 bool gyroEnabled,gyroOK;
@@ -201,7 +202,7 @@ void sensorsBegin(){
  loadCalibration();
  if(imu && mag && !digitalRead(MODE_PIN)){now=millis();startCalibration();}
 }
-float acc[3],rate[3],raw[3];
+float acc[3],rate[3],raw[3],bodyMag[3];
 bool imuOK,magOK;
 const char* magStatus="ABSENT";
 CompassState event=CompassState::OK;
@@ -212,7 +213,7 @@ void updateGyro(){
  if(!imuOK){fusion.disconnect();event=CompassState::SENSOR;return;}
  for(int i=0;i<3;i++){
   int k=2*(abs(AXIS[i])-1),sign=AXIS[i]<0?-1:1;
-  acc[i]=sign*int16_t(b[k]*256+b[k+1])/16384.f;
+  acc[i]=caseAccel(i,int16_t(b[k]*256+b[k+1])/16384.f);
   rate[i]=sign*int16_t(b[k+8]*256+b[k+9])/CompassFilter::scale;
  }
  if(gyroOK){
@@ -221,6 +222,7 @@ void updateGyro(){
  }
 }
 void compass(){
+ for(float &v:bodyMag)v=NAN;
  heading=NAN;
  compassState=CompassState::SENSOR;
  magOK=mag && Magnetometer::sample(mag,fetch,raw,&magStatus);
@@ -232,26 +234,14 @@ void compass(){
  }
  if(!imuOK || !magOK)return;
  fusion.checkMotion(raw);
- float g[3],m[3],corrected[3];
  if(cal.chip!=mag){compassState=CompassState::CAL;return;}
+ float corrected[3];
+ cal.apply(raw,corrected);
+ caseField(corrected,bodyMag);
  if(gyroOK && fusion.state!=CompassState::OK){
   compassState=fusion.state;return;
  }
- cal.apply(raw,corrected);
- for(int i=0;i<3;i++){
-  int j=abs(MAG_AXIS[i])-1;
-  g[i]=gyroOK?fusion.gravity[i]:acc[i];
-  m[i]=corrected[j]*(MAG_AXIS[i]<0?-1:1);
- }
- float norm=sqrt(sq(g[0])+sq(g[1])+sq(g[2]));
- if(!CompassFilter::plausibleG(norm)){compassState=CompassState::MOTION;return;}
- for(float &v:g)v/=norm;
- if(fabs(g[0])>.95){compassState=CompassState::TILT;return;}
- float dot=m[0]*g[0]+m[1]*g[1]+m[2]*g[2];
- float x=m[0]-dot*g[0],y=m[1]*g[2]-m[2]*g[1];
- if(hypot(x,y)<=.06){compassState=CompassState::FIELD;return;}
- compassState=CompassState::OK;
- heading=fmod(degrees(atan2(y,x))+DECLINATION+MOUNT+720,360);
+ compassState=tiltHeading(gyroOK?fusion.gravity:acc,bodyMag,heading);
 }
 void updateHeading(){
  compass();
@@ -264,12 +254,16 @@ void updateHeading(){
  else if(now-lastGood<300)compassState=CompassState::WAIT;
  // One report per UI cycle, including transient events between frames.
  if(Serial){
-  Serial.printf("IMU t=%lu A=%.3f,%.3f,%.3f W=%.2f,%.2f,%.2f M=%.0f,%.0f,%.0f H=%.1f SRC=%s WHY=%s EVT=%s MAGSTAT=%s QUIET=%d REST=%.3f FS_DPS=%d\n",
+  const float *v=gyroOK?fusion.gravity:acc;
+  float roll=imuOK?degrees(atan2f(v[1],v[2])):NAN;
+  float pitch=imuOK?degrees(atan2f(v[0],hypotf(v[1],v[2]))):NAN;
+  Serial.printf("IMU t=%lu A=%.3f,%.3f,%.3f W=%.2f,%.2f,%.2f M=%.0f,%.0f,%.0f H=%.1f SRC=%s WHY=%s EVT=%s MAGSTAT=%s QUIET=%d REST=%.3f FS_DPS=%d ROLL=%.2f PITCH=%.2f YAW=%.2f MC=%.4f,%.4f,%.4f\n",
     now,imuOK?acc[0]:NAN,imuOK?acc[1]:NAN,imuOK?acc[2]:NAN,
     gyroOK?rate[0]:NAN,gyroOK?rate[1]:NAN,gyroOK?rate[2]:NAN,
     magOK?raw[0]:NAN,magOK?raw[1]:NAN,magOK?raw[2]:NAN,heading,
     gyroBridge?"GYRO":!magnetic?"NONE":gyroOK&&fusion.ready?"FUSED":"MAG",
-    calibrating?"CALIBRATING":compassReason(reason),compassReason(event),magStatus,fusion.quiet,fusion.restG,gyroEnabled?500:0);
+    calibrating?"CALIBRATING":compassReason(reason),compassReason(event),magStatus,fusion.quiet,fusion.restG,gyroEnabled?500:0,
+    roll,pitch,heading,bodyMag[0],bodyMag[1],bodyMag[2]);
  }
  event=CompassState::OK;
 }

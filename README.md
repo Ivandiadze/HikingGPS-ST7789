@@ -15,7 +15,7 @@ A two-button hiking GPS that records a trail, plots elevation and guides you bac
 3. From the dashboard, tap **MODE** twice to open the map. Hold **ACTION** for 0.8 seconds and release to change the scale.
 4. Double-tap **ACTION** to finish. Confirm **SAVE**, then choose **RETURN** to retrace the route or **NEW** to prepare another recording.
 
-> **Field test pending.** The 180° build was flashed and verified on ESP32-C3. In a subsequent USB check, the board reported ROT=2, FS=1, GYRO=READY, MPU=68, MAG=2C and BMP=1. GPS data arrived, but that sample showed no position fix. Compass accuracy, battery readings and return navigation still need field verification.
+> **Enclosed prototype tested over USB.** The ESP32-C3 ran the firmware linked below with an MPU6050, QMC5883P and barometer. The [tilt tests](#tilt-compensation) measured heading changes of 1.20 to 5.25 degrees. Absolute north accuracy, battery operation and return navigation still need outdoor verification.
 
 ## First field test
 
@@ -152,16 +152,16 @@ This build used Espressif32 6.10.0, Arduino-ESP32 2.0.17, Adafruit ST7735 and ST
 
 ### Verified ESP32-C3 build
 
-Built for the stock seven-pin panel with `pio run -e c3` and LIMIT=4096. All five host suites passed. The full gallery covers 59 cases and the shared status suite covers 12 scenarios. The offline simulator verified 1,250 NMEA sentences, including six invalid fixes.
+Built for the stock seven-pin panel with `pio run -e c3` and LIMIT=4096. All six host suites passed. The full gallery covers 59 cases and the shared status suite covers 12 scenarios. The offline simulator verified 1,250 NMEA sentences, including six invalid fixes.
 
 | Resource | Used | Budget | Usage |
 | --- | ---: | ---: | ---: |
-| Static RAM | 77,972 B | 327,680 B | 23.8% |
-| Application flash | 513,492 B | 1,310,720 B | 39.2% |
+| Static RAM | 77,988 B | 327,680 B | 23.8% |
+| Application flash | 513,222 B | 1,310,720 B | 39.2% |
 
 [Download the application image](bin/firmware.bin) · [SHA-256 manifest](SHA256.txt)
 
-`1421e7efbb2136370023fc46f76aaad0d631b30dd53eb5c3c4a93ab47a7c6d44`
+`22f552787fa6b1f5058c055e5802a4e7dd452f9d79934d5f9a42482e5738d589`
 
 The application image matches the PlatformIO output byte for byte. esptool validated its checksum and embedded hash. Use PlatformIO for the first upload to a blank board so the bootloader and partition table are included. Preserve existing LittleFS data.
 
@@ -235,7 +235,7 @@ Open native USB CDC at 115200 baud. Each `IMU` line reports time in milliseconds
 
 - `SRC` indicates FUSED, MAG, GYRO or NONE. `WHY` describes the current magnetic update. `EVT` captures the last motion exception since the previous report.
 - `MAGSTAT` distinguishes OK, ABSENT, IO, NOT_READY and OVERFLOW. `QUIET` counts stable samples up to 100. `REST` reports the estimated resting magnitude in g. `FS_DPS=500` indicates that the gyro range register passed readback.
-- On the tested QMC5883P unit a first attempt failed the coverage check and retained the old calibration. The second captured 300 samples with normalized radial RMS error 0.0114. This measures fit quality only. After flashing the final image, USB reported CAL=ELLIPSOID and GYRO=READY. All 200 reports in a 20-second check contained a heading, including two short gyro predictions. Verify heading accuracy independently outdoors.
+- With the battery installed and its supply disconnected, the enclosed unit reported `MAGCAL RESULT=OK N=300 RMS=0.0279`, then `CAL=ELLIPSOID` and `GYRO=READY`. RMS measures the normalized radial fit error. The saved magnetic calibration belongs to the individual device. Run calibration after final assembly.
 
 ### Compass and elevation
 
@@ -272,7 +272,7 @@ LittleFS holds one saved route and one draft, each limited to 4,096 points. FULL
 ## Calibration
 
 1. Check the serial log. Expected addresses are MPU6050 at 0x68 or 0x69, HMC5883L at 0x1E, QMC5883P at 0x2C or a compatible QMC5883L at 0x0D, and BMP180 at 0x77. The firmware enables MPU6050 bypass. Check the actual chips and AUX connections if the magnetometer is missing. A QMC ID of 0xFF alone does not uniquely identify the chip.
-2. In [config.h](src/config.h), map AXIS and MAG_AXIS to forward, left and up using signed X, Y and Z indices 1, 2 and 3. Set DECLINATION to the local value in degrees, east positive. MOUNT adds a mounting correction. Set QNH in pascals using local sea-level pressure. Rebuild after changes.
+2. In [config.h](src/config.h), map AXIS and MAG_AXIS to forward, left and up using signed X, Y and Z indices 1, 2 and 3. Set DECLINATION to the local value in degrees, east positive. The enclosed HW-290 uses MPU axes (+X, -Y, -Z) and QMC5883P axes (+Y, +X, -Z). The former 90 degree correction is included in the magnetic axis mapping. Do not add a second offset. ACC_MIN and ACC_MAX are the native MPU6050 endpoints of this unit in g. Measure both faces of each axis on a different unit or use -1 and +1 for uncalibrated axes. Set QNH in pascals using local sea-level pressure. Rebuild after changes.
 3. Hold MODE during reset. Release it when CALIBRATE appears. Rotate the assembled unit slowly around all three axes for 30 seconds. Turn the unit end over end, then side over side, then diagonally. Include both faces and every edge. Watch the countdown and wait for CAL SAVED. Keep the device still afterward for gyro startup.
 4. Check the four cardinal directions level and tilted about 30 degrees. Repeat after a reset and with the converter running. Compare voltage under load with a meter.
 
@@ -304,6 +304,31 @@ The USB log reports uptime in seconds (UP), satellites in view (SKY), satellites
 | Interrupt power after 70 seconds of walking | Draft reopens paused at the last successful checkpoint |
 | Stairs and 20-second stops | Profile follows the height change. Verify both ascent and descent |
 | Long route | Check button response and UART reception while writing flash. Test FULL with a small LIMIT on empty test storage |
+
+### Tilt compensation
+
+The six-position accelerometer calibration brought the resting reading from 1.19 g to about 1.00 g. The table shows mean headings over approximately eight seconds per position. Each change is relative to the preceding level reference, with the same reference for both battery-edge tilts.
+
+| Raised edge | Measured angle | Level heading | Tilted heading | Change |
+| --- | ---: | ---: | ---: | ---: |
+| Antenna | +26.55° | 114.43° | 118.38° | +3.95° |
+| Battery | -19.53° | 115.60° | 114.23° | -1.37° |
+| Battery | -30.92° | 115.60° | 113.65° | -1.95° |
+| Right (MD) | -34.78° | 114.72° | 113.52° | -1.20° |
+| Left (ACT) | +32.64° | 115.59° | 120.85° | +5.25° |
+
+Four of five trials met the 5° target. The mean absolute change was 2.74°. These trials measure sensitivity to tilt at one heading. In a separate indoor test, moving the case 20 to 30 cm along the same marked orientation changed the reading from 9.54° to 357.32°. It returned to 7.18° at the original location. Local magnetic interference is a possible cause. The firmware retains magnetic north (`DECLINATION=0`) with no extra correction from the indoor comparison.
+
+The host test covers 3,528 synthetic orientations across a full turn with pitch and roll from -45° to +45°.
+
+The [attitude calculation](src/attitude.h) uses forward toward the antenna, left toward ACT and up out of the screen. The serial IMU record includes calibrated acceleration A, raw magnetic samples M, corrected magnetic vector MC and angles in degrees. Positive PITCH raises the antenna, positive ROLL raises the ACT edge and YAW follows the displayed compass heading clockwise. Near vertical pitch the horizontal direction becomes undefined.
+
+With the battery secured in its final position, repeat the magnetic calibration. Keep the antenna pointing along the same horizontal line. Record level yaw before each tilt and after returning to level. Raise one edge at a time by 30 degrees. Compare settled headings using the shortest angular difference across north. Target a change below 5 degrees and repeat on battery power away from magnetic interference.
+
+```sh
+g++ -std=c++11 -O1 tools/attitude_test.cpp -o attitude-test
+./attitude-test
+```
 
 ### Host ellipsoid verification
 
