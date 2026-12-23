@@ -36,7 +36,7 @@ uint32_t esp_rom_crc32_le(uint32_t c,uint8_t *p,size_t n){
  while(n--){c^=*p++;for(int i=0;i<8;i++)c=(c>>1)^((c&1)?0xedb88320:0);}
  return ~c;
 }
-struct Blob{uint8_t data[50000];size_t n;};
+struct Blob{uint8_t data[66000];size_t n;};
 struct File{
  Blob *b;size_t cursor;
  operator bool(){return b!=nullptr;}

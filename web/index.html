@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101916">
+<title>HikingGPS · Track transfer</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:530px;padding:24px 18px 40px;font:15px -apple-system,system-ui,sans-serif;background:#101916;color:#edf6ed;font-variant-numeric:tabular-nums}
+header,.row{display:flex;align-items:center;justify-content:space-between}
+header{margin-bottom:28px;font-size:19px;font-weight:650}header svg{vertical-align:middle;margin-right:8px}
+small,.tag{font-size:11px;letter-spacing:1.45px;text-transform:uppercase;font-weight:600;color:#abc0b7}
+.tag{color:#bcf886;border:1px solid #425639;border-radius:20px;padding:7px 10px}
+h1{font-size:32px;letter-spacing:-1px;margin:6px 0 16px}
+section{background:#1b2924;border:1px solid #304038;border-radius:18px;overflow:hidden}
+canvas{display:block;width:100%;height:220px;background:linear-gradient(90deg,#ffffff06 1px,transparent 1px),linear-gradient(#ffffff06 1px,transparent 1px);background-size:28px 28px}
+.row{padding:12px 16px;color:#c1d0ca;font-size:13px}
+#stats{display:grid;grid-template-columns:1fr 1fr;gap:18px 10px;padding:20px 8px}b{display:block;font-size:23px;margin-top:3px}
+#profile{height:92px}a,button{display:block;text-align:center;padding:15px;width:100%;border:none;border-radius:14px;font:inherit;font-weight:650;background:#b9f486;color:#102017;text-decoration:none;margin-top:18px}
+button{color:#d2e0d9;background:#23352d}p{color:#b6c8bf;line-height:1.55;margin:14px 4px}strong{color:#fff}[hidden]{display:none}
+</style>
+<header><span><svg width="32" height="28" viewBox="0 0 32 28" fill="none" stroke="#b9f486" stroke-width="2.6" stroke-linejoin="round"><path d="M2 23L13 4l6 10 4-6 7 15H2zM9 12l5 3 3-4"/></svg>HikingGPS</span><span class="tag" id="state">Local Wi-Fi</span></header>
+<main id="track" hidden>
+<small id="date"></small><h1>Recorded track</h1>
+<section><canvas id="map" aria-label="Track with north up"></canvas><div class="row"><span style="color:#b9f486">● Start</span><span id="count"></span><span style="color:#ffb781">■ Finish</span></div></section>
+<div id="stats"></div>
+<section id="plot"><div class="row"><small>Elevation</small><span id="range"></span></div><canvas id="profile" aria-label="Elevation by distance"></canvas></section>
+<a href="/track.gpx" id="download" download>↓ Download GPX</a>
+<p>In Safari, open <strong>Downloads</strong>, select the GPX file and choose <strong>Share → OsmAnd</strong>. If the Wi-Fi window blocks downloads, open <strong>http://192.168.4.1/</strong> in Safari.</p>
+</main>
+<p id="message" role="status">Reading track…</p>
+<button id="stop">Disconnect</button>
+<script>
+const $=id=>document.getElementById(id);
+function draw(id,pts){
+ const c=$(id), w=c.clientWidth,h=c.clientHeight,k=Math.min(3,devicePixelRatio||1);
+ c.width=w*k;c.height=h*k;
+ const ctx=c.getContext('2d');ctx.scale(k,k);
+ const xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]),x0=Math.min(...xs),y0=Math.min(...ys);
+ const dx=Math.max(...xs)-x0,dy=Math.max(...ys)-y0,map=id==='map';
+ let sx=(w-48)/(dx||1),sy=(h-34)/(dy||1);
+ if(map)sx=sy=Math.min(dx?sx:Infinity,dy?sy:Infinity,1e6);
+ const xy=pts.map(([x,y])=>[w/2+(x-x0-dx/2)*sx,h/2-(y-y0-dy/2)*sy]);
+ ctx.strokeStyle=map?'#bcf886':'#91d9f9';ctx.lineWidth=map?3:2;ctx.lineJoin='round';ctx.lineCap='round';
+ if(map){ctx.fillStyle='#cee1d6';ctx.fillText('↑ N',14,22)}
+ xy.forEach(([x,y],i)=>{if(!i||pts[i][2])ctx.moveTo(x,y);ctx.lineTo(x,y)});
+ ctx.stroke();
+ if(map){
+  for(const [x,y] of [xy[0]]){ctx.fillStyle='#b9f486';ctx.beginPath();ctx.arc(x,y,7,0,Math.PI*2);ctx.fill()}
+  const [x,y]=xy[xy.length-1];ctx.fillStyle='#ffb781';ctx.fillRect(x-4,y-4,8,8);
+ }
+}
+function show(data){
+ const p=data.points, pad=n=>String(n).padStart(2,'0'),t=Math.floor(data.ms/1000);
+ $('message').hidden=true;$('track').hidden=false;
+ const first=p.find(a=>a[4]);
+ $('date').textContent=first?new Date(first[4]*1000).toISOString().slice(0,16).replace('T',' ')+' UTC':'Time unavailable';
+ $('count').textContent=p.length+' points';
+ $('stats').innerHTML=[['Distance',(data.meters/1000).toFixed(2)+' km'],['Moving time',[Math.floor(t/3600),Math.floor(t/60)%60,t%60].map(pad).join(':')],['Ascent','+'+Math.round(data.up)+' m'],['Descent','−'+Math.round(data.down)+' m']].map(([a,b])=>'<div><small>'+a+'</small><b>'+b+'</b></div>').join('');
+ const route=[],profile=[],scale=Math.cos(p[0][0]*Math.PI/18e8);
+ let x=0,d=0,gap=true;
+ p.forEach(([lat,lon,z,breakHere],i)=>{
+  if(i){
+   const delta=(lon-p[i-1][1]+54e8)%36e8-18e8;
+   x+=delta*scale;
+   if(!breakHere)d+=Math.hypot(delta*scale,lat-p[i-1][0]);
+  }
+  route.push([x,lat,breakHere]);
+  if(z!==-32768)profile.push([d,z,gap||breakHere]);
+  gap=z===-32768;
+ });
+ $('plot').hidden=!profile.length;
+ if(profile.length){
+  const z=profile.map(a=>a[1]);$('range').textContent=Math.min(...z)+' – '+Math.max(...z)+' m';
+ }
+ const redraw=()=>{draw('map',route);if(profile.length)draw('profile',profile)};
+ redraw();window.addEventListener('resize',redraw);
+ $('download').download=data.name+'.gpx';
+}
+fetch('/track.json',{cache:'no-store'}).then(r=>{
+ if(r.status===404){$('message').textContent='No track yet. Disconnect, record a walk and pause or save it before exporting.';return}
+ if(!r.ok)throw Error();
+ return r.json().then(show)
+}).catch(()=>{$('message').textContent='Cannot read track. Reconnect to HikingGPS and reload.'});
+$('stop').onclick=async()=>{
+ try{
+  const r=await fetch('/disconnect',{method:'POST',body:new URLSearchParams({confirm:'stop'})});
+  if(!r.ok)throw Error();
+  $('track').hidden=true;$('state').textContent='Offline';$('stop').hidden=true;
+  $('message').hidden=false;$('message').textContent='Transfer ended. You can close this page.';
+ }catch{$('message').hidden=false;$('message').textContent='Press ACT on the tracker to switch off Wi-Fi.'}
+};
+</script></html>

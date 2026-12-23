@@ -20,8 +20,18 @@ TinyGPSPlus gps;
 TinyGPSCustom statusRMC(gps,"GPRMC",2), qualityGGA(gps,"GPGGA",6);
 Preferences prefs;
 #endif
-struct Point {int32_t lat,lon; int16_t z; uint16_t gap;};
-struct Stats {uint32_t version=0x47505301,n=0,ms=0; float dist=0,up=0,down=0;} st;
+#include "portal.h"
+Stats st;
+uint32_t pointUtc[LIMIT],fixUtc;
+ShareState shareState=CLOSED;
+uint32_t shareTouched;
+QR codes[2];
+char networkName[24],networkKey[16];
+#ifdef HOST_TEST
+bool startPortal(TrackData){return true;}
+void stopPortal(){}
+void servePortal(){}
+#endif
 Point path[LIMIT],pos,prevFix;
 float altitude=NAN,baseZ=NAN,heading=NAN,volts;
 bool active,back,discard,arrived,fixed,dirty,hasPrev,broken=true,flashErr,baro;
@@ -30,21 +40,27 @@ uint32_t now,lastFix,lastPoint,lastSave;
 #define FSYS LittleFS
 const char *draft="/draft", *saved="/saved", *tempFile="/tmp";
 uint32_t checksum(){
- return esp_rom_crc32_le(esp_rom_crc32_le(0,(uint8_t*)&st,sizeof st),(uint8_t*)path,st.n*sizeof(Point));
+ uint32_t crc=esp_rom_crc32_le(esp_rom_crc32_le(0,(uint8_t*)&st,sizeof st),(uint8_t*)path,st.n*sizeof(Point));
+ return st.version==LEGACY_TRACK?crc:esp_rom_crc32_le(crc,(uint8_t*)pointUtc,st.n*4);
 }
 bool loadTrack(const char *name){
  st=Stats{};
  if(!FSYS.exists(name)) return true;
  File f=FSYS.open(name,"r"); uint32_t crc;
- if(f && f.read((uint8_t*)&st,sizeof st)==sizeof st && st.version==Stats{}.version && st.n<=LIMIT &&
+ if(f && f.read((uint8_t*)&st,sizeof st)==sizeof st && (st.version==Stats{}.version||st.version==LEGACY_TRACK) && st.n<=LIMIT &&
  f.read((uint8_t*)path,st.n*sizeof(Point))==st.n*sizeof(Point) &&
- f.read((uint8_t*)&crc,4)==4 && crc==checksum()) return true;
+ (st.version==LEGACY_TRACK||f.read((uint8_t*)pointUtc,st.n*4)==st.n*4) &&
+ f.read((uint8_t*)&crc,4)==4 && crc==checksum()){
+  if(st.version==LEGACY_TRACK){memset(pointUtc,0,st.n*4);st.version=Stats{}.version;}
+  return true;
+ }
  st=Stats{};return false;
 }
 bool snapshot(const char *name){
  File f=FSYS.open(tempFile,"w"); uint32_t crc=checksum();
  bool ok=f && f.write((uint8_t*)&st,sizeof st)==sizeof st &&
- f.write((uint8_t*)path,st.n*sizeof(Point))==st.n*sizeof(Point) && f.write((uint8_t*)&crc,4)==4;
+ f.write((uint8_t*)path,st.n*sizeof(Point))==st.n*sizeof(Point) &&
+ f.write((uint8_t*)pointUtc,st.n*4)==st.n*4 && f.write((uint8_t*)&crc,4)==4;
  f.close();
  return ok && FSYS.rename(tempFile,name);
 }
@@ -70,6 +86,7 @@ void appendPoint(bool gap){
  if(st.n>=LIMIT){active=false;return;}
  pos.gap=gap;
  if(!gap)st.dist+=distanceM(path[st.n-1],pos);
+ pointUtc[st.n]=fixUtc;
  path[st.n++]=pos; dirty=true; lastPoint=now;
  if(st.n==1 || st.n==LIMIT)checkpoint();
  if(st.n==LIMIT)active=false;
@@ -115,6 +132,8 @@ void readGPS(){
    if(dt>FIX_MS)loseFix();
    pos={(int32_t)round(gps.location.lat()*1e7),(int32_t)round(gps.location.lng()*1e7),
         int16_t(isfinite(altitude)?round(altitude):INT16_MIN),0};
+   fixUtc=gps.date.isValid() && gps.time.isValid() && gps.date.age()<500 && gps.time.age()<500 ?
+     gpsEpoch(gps.date.year(),gps.date.month(),gps.date.day(),gps.time.hour(),gps.time.minute(),gps.time.second()):0;
    fixed=true;sky.good();lastFix=now;
    if(active){
      if(back)navigate();else recordFix(dt,speed);
@@ -322,12 +341,15 @@ void loop(){
  while(Serial.available()){
   int ch=Serial.read();
   if(ch=='\r'||ch=='\n'){
-   if(len==7 && !memcmp(cmd,"CAL MAG",7) && !active && !back && !calibrating &&
+   if(len==8 && !memcmp(cmd,"WIFI OFF",8) && shareState!=CLOSED)endShare();
+   if(len==8 && !memcmp(cmd,"WIFI GPX",8) && mounted && shareState==CLOSED && !calibrating && !calResult)beginShare();
+   if(len==7 && shareState==CLOSED && !memcmp(cmd,"CAL MAG",7) && !active && !back && !calibrating &&
       menu==NORMAL && imu && mag)startCalibration();
    len=0;
   }else if(len<sizeof cmd)cmd[len++]=char(ch);
  }
  if(mounted && !calResult)buttons();
+ serviceShare();
  if(dirty && now-lastSave>=SAVE_MS)checkpoint();
  if(now-sense>=1000){sense=now;sample();}
  static uint32_t gyroTick=0;

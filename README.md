@@ -2,7 +2,7 @@
 
 A two-button hiking GPS that records a trail, plots elevation and guides you back along the same route. It runs offline on a 4 MB ESP32-C3 SuperMini with a factory ZJY-IPS130-V2.0 panel (ST7789, 240 × 240), a NEO-6M receiver and a GY-87 sensor board.
 
-[BOM](#bill-of-materials) · [Wiring](#wiring) · [Build and flash](#build-and-flash) · [Controls](#controls) · [Screens](#screens) · [Calibration](#calibration) · [Bench tests](#bench-tests)
+[BOM](#bill-of-materials) · [Wiring](#wiring) · [Build and flash](#build-and-flash) · [Controls](#controls) · [GPX to iPhone](#gpx-to-iphone) · [Screens](#screens) · [Calibration](#calibration) · [Bench tests](#bench-tests)
 
 ![Current ST7789 interface: recording, return, trail map, compass, elevation and GPS status](docs/StatusUI-preview.png)
 
@@ -13,7 +13,7 @@ A two-button hiking GPS that records a trail, plots elevation and guides you bac
 1. Go outdoors with a clear view of the sky. Wait for **READY**. If the screen says **NO NMEA**, check receiver power and the TX wire to GPIO6.
 2. Tap **ACTION** to start. The first accepted position becomes the trailhead. Tap again to pause or resume.
 3. From the dashboard, tap **MODE** twice to open the map. Hold **ACTION** for 0.8 seconds and release to change the scale.
-4. Double-tap **ACTION** to finish. Confirm **SAVE**, then choose **RETURN** to retrace the route or **NEW** to prepare another recording.
+4. Double-tap **ACTION** to finish. Confirm **SAVE**, then choose **EXPORT GPX** for OsmAnd, **RETURN** to retrace the route or **NEW** to prepare another recording.
 
 > **Enclosed prototype tested over USB.** The ESP32-C3 ran the firmware linked below with an MPU6050, QMC5883P and barometer. The [tilt tests](#tilt-compensation) measured heading changes of 1.20 to 5.25 degrees. Absolute north accuracy, battery operation and return navigation still need outdoor verification.
 
@@ -152,22 +152,49 @@ This build used Espressif32 6.10.0, Arduino-ESP32 2.0.17, Adafruit ST7735 and ST
 
 ### Verified ESP32-C3 build
 
-Built for the stock seven-pin panel with `pio run -e c3` and LIMIT=4096. All six host suites passed. The full gallery covers 59 cases and the shared status suite covers 12 scenarios. The offline simulator verified 1,250 NMEA sentences, including six invalid fixes.
+Built for the stock seven-pin panel with `pio run -e c3` and LIMIT=4096. All seven host suites passed. The full gallery covers 59 cases and the shared status suite covers 12 scenarios. The offline simulator verified 1,250 NMEA sentences, including six invalid fixes.
 
 | Resource | Used | Budget | Usage |
 | --- | ---: | ---: | ---: |
-| Static RAM | 77,988 B | 327,680 B | 23.8% |
-| Application flash | 513,222 B | 1,310,720 B | 39.2% |
+| Static RAM | 121,844 B | 327,680 B | 37.2% |
+| Application flash | 1,069,870 B | 1,310,720 B | 81.6% |
 
 [Download the application image](bin/firmware.bin) · [SHA-256 manifest](SHA256.txt)
 
-`22f552787fa6b1f5058c055e5802a4e7dd452f9d79934d5f9a42482e5738d589`
+`afb046377fd8b6dafcb42daecbaeaa1fe701076cbd808289d0d18e9530ac09d1`
 
 The application image matches the PlatformIO output byte for byte. esptool validated its checksum and embedded hash. Use PlatformIO for the first upload to a blank board so the bootloader and partition table are included. Preserve existing LittleFS data.
 
 Before testing, match the six connections to the diagram above. The panel uses dedicated SPI mode 3 with a 20 MHz pixel clock. On reset the USB console prints `ZJY-IPS130-V2.0 SPI3 SCLK=7 MOSI=10 RES=21 DC=20 CS=-1 BLK=-1 pixelHz=20000000 rotation=2`. This identifies the build even though the write-only panel cannot acknowledge initialization. The controller rotates all pages 180° (ROT=2). Gallery previews remain upright in logical screen coordinates. With no extra offsets, verify all four margins, black background and white text. Cycle through all five pages and check for clipping, flicker or stalled GPS input. See [bench tests](#bench-tests).
 
 [Unified UI and host tests](docs/StatusUI.md) · [Rendering notes](docs/ST7789.md) · [59 frames](docs/screens) · [Offline viewer](docs/Viewer.html) · [GPS screens](docs/Satellites.png)
+
+## GPX to iPhone
+
+1. On **TRACK SAVED**, tap **MD** until **EXPORT GPX** is highlighted and press **ACT**. Alternatively, hold **ACT + MD** together for three seconds from a normal screen. Pause recording first and exit return navigation. A paused draft takes priority over the last saved track.
+2. Scan the Wi-Fi QR with the iPhone camera. Join the temporary **HikingGPS-XXXX** network and stay connected even if iOS reports no internet. The screen also shows the network name and key for manual entry.
+3. When the phone joins, the display switches to a second QR for **http://192.168.4.1/**. The captive portal may open by itself. Use the second QR or type that address in Safari if the Wi-Fi window closes or blocks downloads.
+4. Review the track, distance, moving time, ascent, descent and elevation profile. The line preview is north-up and works offline. Tap **Download GPX**. In Safari Downloads or Files, select the file and choose **Share → OsmAnd**. You can also import the file from Tracks in OsmAnd. Download basemaps before a hike.
+5. Press **ACT** on the tracker or **Disconnect** in the browser to switch Wi-Fi off. The session also expires after five minutes without activity. Recording stays paused until you resume it.
+
+The tracker accepts one phone and generates a new password on each start. The page and track stay on the local network. Anyone who can join the network can read the track over HTTP, so keep the QR and key private. There is no cloud upload. Export leaves the recording and the saved file intact.
+
+The device streams GPX 1.1 in small chunks. The first and last track points mark the endpoints. Pauses and lost fixes start separate segments. New points use GPS UTC and barometric elevation when available. Missing values are omitted. The first valid timestamp supplies the filename, for example `HikingGPS_2026-12-21_143015Z.gpx`. Tracks without timestamps use `HikingGPS_track.gpx`.
+
+### Export verification
+
+The ESP32-C3 loaded a four-point track saved by the earlier firmware. USB reported QR widths of 33 and 25 modules and 133,188 bytes of free heap on portal startup. The device log also confirmed page access, a JSON response and two GPX transfers. The host tests exercise a 4,096-point track, segment boundaries, UTC, missing altitude, CRC rejection, button combinations and session timeout. The Node test runs the page logic with a simulated canvas. Physical phone and OsmAnd behavior should be checked separately.
+
+The [page](web/index.html) is embedded as gzip in flash. Run `python tools/embed_web.py` after editing it, then rebuild with PlatformIO. Do not upload a filesystem image. USB commands `WIFI GPX` and `WIFI OFF` open and close a session at 115200 baud.
+
+```sh
+python tools/embed_web.py
+mkdir -p .pio
+g++ -std=c++11 -O1 tools/export_test.cpp -o .pio/export-test
+.pio/export-test
+python tools/verify_export.py
+node tools/portal_test.mjs
+```
 
 ## Controls
 
@@ -180,10 +207,11 @@ Before testing, match the six connections to the diagram above. The panel uses d
 | Tap ACTION | Start, pause or resume | Confirm the selection |
 | Double-tap ACTION within 300 ms | Open STOP TRACK or end return navigation | Use single taps to confirm |
 | Hold ACTION for 0.8 s on the map | Change the zoom level without pausing | — |
+| Hold ACTION + MODE for 3 s | Export a paused or saved track | Also available from TRACK SAVED |
 
 The firmware debounces switches for 30 ms. A single ACTION takes effect after the 300 ms double-tap window. Allow more than 300 ms between confirmations.
 
-**SAVE replaces the previously saved route.** Choose RETURN to follow it back or NEW to return to READY. DELETE affects only the draft and requires a second confirmation. CANCEL is selected by default. Holding MODE on STOP TRACK restores the previous recording or pause state.
+**SAVE replaces the previously saved route.** Choose EXPORT GPX to download it, RETURN to follow it back or NEW to return to READY. DELETE affects only the draft and requires a second confirmation. CANCEL is selected by default. Holding MODE on STOP TRACK restores the previous recording or pause state.
 
 [Control states](docs/controls.png)
 
@@ -266,6 +294,8 @@ On a fresh start without a draft, GPS SEARCH waits for three consecutive accepte
 - GPS STATUS shows used and visible satellites, fix type from GSA, GPS altitude from GGA and coordinates in decimal degrees. Without fresh GSA data it shows FIX without a dimension. The signal plot follows GSV order and scales C/N0 to 50 dB-Hz. A baseline tick indicates a missing or weak signal. NO GSV means there is no recent complete cycle.
 
 ## Storage and recovery
+
+The v2 snapshot stores four additional UTC bytes per point. Older v1 tracks load with unknown timestamps. Older firmware cannot read v2 snapshots, so export before downgrading.
 
 LittleFS holds one saved route and one draft, each limited to 4,096 points. FULL stops recording. The recorder writes a versioned snapshot with CRC32 at the first point, on pause and about every 60 seconds when data changes. Recovery opens the draft paused. Up to the last minute of movement can be lost. If FS ERR or FLASH ERROR appears, check storage before relying on a save.
 

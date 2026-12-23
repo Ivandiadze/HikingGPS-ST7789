@@ -20,10 +20,10 @@ uint32_t clicked;
 
 enum Menu { NORMAL, STOP, CONFIRM_DELETE, SAVED };
 Menu menu=NORMAL;
-bool resumeAfterCancel;
+bool resumeAfterCancel,exportChoice,borrowed;
 uint32_t menuTime;
 void openMenu(Menu next){
- menu=next;discard=false;pending=false;menuTime=now;
+ menu=next;discard=false;exportChoice=false;pending=false;menuTime=now;
 }
 void leaveReturn(){
  active=back=arrived=false;
@@ -32,6 +32,30 @@ void leaveReturn(){
 }
 void startReturn(){
  resetLeg();page=0;back=active=true;target=st.n-1;
+}
+void endShare(){
+ stopPortal();
+ if(borrowed){st=Stats{};borrowed=false;}
+ shareState=CLOSED;pending=false;menuTime=now;
+}
+void beginShare(){
+ pending=false;
+ if(active||back){shareState=PAUSE_FIRST;shareTouched=now;return;}
+ if(menu!=NORMAL&&menu!=SAVED)return;
+ if(!st.n){
+  if(!loadTrack(saved)){shareState=SHARE_ERROR;return;}
+  borrowed=true;
+ }
+ shareTouched=now;
+ shareState=startPortal({st,path,pointUtc})?JOIN_NETWORK:SHARE_ERROR;
+}
+void serviceShare(){
+ if(shareState==PAUSE_FIRST && now-shareTouched>=3000)endShare();
+ if(shareState==JOIN_NETWORK||shareState==OPEN_LINK){
+  if(int32_t(now-shareTouched)>=int32_t(SHARE_IDLE)){endShare();return;}
+  servePortal();
+  if(shareState==CLOSED)endShare();
+ }
 }
 void handle(int m,int a){
  if(calibrating)return;
@@ -47,9 +71,14 @@ void handle(int m,int a){
    else if(menu==STOP){openMenu(NORMAL);active=resumeAfterCancel;resetLeg();}
    return;
   }
-  if(m==1)discard=!discard;
+  if(m==1){
+   if(menu==SAVED && discard){discard=false;exportChoice=true;}
+   else if(menu==SAVED && exportChoice)exportChoice=false;
+   else discard=!discard;
+  }
   if(!a || now-menuTime<=DOUBLE_MS)return;
   if(menu==SAVED){
+   if(exportChoice){beginShare();return;}
    bool newTrack=discard;
    openMenu(NORMAL);
    if(newTrack)st=Stats{};
@@ -86,4 +115,22 @@ void handle(int m,int a){
   }
  }
 }
-void buttons(){int m=modeKey.event(true),a=actionKey.event(page==2 && menu==NORMAL);handle(m,a);}
+void buttons(){
+ static bool chord=false,triggered=false;
+ static uint32_t since;
+ int m=modeKey.event(true),a=actionKey.event(page==2 && menu==NORMAL);
+ if(chord){
+  if(!modeKey.down&&!actionKey.down){chord=false;return;}
+  if(!modeKey.down||!actionKey.down)triggered=true;
+  if(!triggered && now-since>=3000){
+   triggered=true;
+   if(shareState==CLOSED && !calibrating)beginShare();
+  }
+  return;
+ }
+ if(shareState!=CLOSED){if(a)endShare();return;}
+ if(modeKey.down&&actionKey.down&&!modeKey.held&&!actionKey.held){
+  since=now;pending=false;triggered=false;chord=true;return;
+ }
+ handle(m,a);
+}

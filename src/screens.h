@@ -82,12 +82,42 @@ void profile(){
 }
 #include "status_ui.h"
 #include "views.h"
+void savedActions(){
+  statusHeader("TRACK SAVED");
+  textBox(10,58,229,97,32,100,1,field_trip());
+  textBox(10,101,229,124,20,100,1,field_elapsed_full());
+  option(8,134,115,175,!discard&&!exportChoice);
+  textBox(12,138,111,171,18,100,1,"RETURN",!discard&&!exportChoice);
+  option(124,134,231,175,discard);
+  textBox(128,138,227,171,18,100,1,"NEW",discard);
+  option(8,182,231,226,exportChoice);
+  textBox(12,185,227,223,20,100,1,"EXPORT GPX",exportChoice);
+}
+void shareScreen(){
+ auto label=[](int top,int bottom,int size,const char *s){textBox(8,top,231,bottom,size,100,1,s);};
+ if(shareState==SHARE_ERROR||shareState==PAUSE_FIRST){
+  label(60,102,20,shareState==SHARE_ERROR?"EXPORT ERROR":"STOP OR PAUSE");
+  label(126,161,16,"ACT TO CLOSE");return;
+ }
+ bool link=shareState==OPEN_LINK;
+ const QR &q=codes[link];
+ int step=172/(q.size+8),side=(q.size+8)*step,x=(240-side)/2,y=30+(172-side)/2;
+ label(8,28,17,link?"2  OPEN IN SAFARI":networkName);
+ box(x,y,side,side);
+ for(int j=0;j<q.size;j++)for(int i=0;i<q.size;i++)
+  if(q.dark(i,j))box(x+(i+4)*step,y+(j+4)*step,step,step,false);
+ label(201,215,14,link?"http://192.168.4.1/":fmt("KEY %s",networkKey));
+ unsigned elapsed=now-shareTouched;
+ unsigned sec=elapsed>SHARE_IDLE?300:(SHARE_IDLE-elapsed+999)/1000;
+ label(217,231,13,fmt("ACT CLOSE    %u:%02u",sec/60,sec%60));
+}
 void renderPage(){
  memset(frame,0,sizeof frame);
  if(calibrating || calResult)return view_calibrate();
+ if(shareState!=CLOSED)return shareScreen();
  if(menu==STOP)return flashErr?view_save_failed():view_stop_save();
  if(menu==CONFIRM_DELETE)return flashErr?view_delete_failed():view_delete_cancel();
- if(menu==SAVED)return view_saved_return();
+ if(menu==SAVED)return savedActions();
  if(arrived)return view_arrived();
  if(page==1)return isfinite(heading)?view_compass():view_no_compass();
  if(page==2){
@@ -120,7 +150,7 @@ void renderPage(){
 void draw(){
  renderPage();
  // Keep a failed checkpoint visible even when the user changes pages.
- if(flashErr&&menu==NORMAL&&!(page==2&&st.n&&(!zoomLevel||fixed)&&!arrived&&!calibrating)){
+ if(shareState==CLOSED&&flashErr&&menu==NORMAL&&!(page==2&&st.n&&(!zoomLevel||fixed)&&!arrived&&!calibrating)){
   statusTitle("FLASH ERROR");
  }
 }
