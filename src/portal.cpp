@@ -1,6 +1,5 @@
 #include <WiFi.h>
 #include <WebServer.h>
-#include <DNSServer.h>
 #include <qrcode.h>
 #include "portal.h"
 #include "export.h"
@@ -8,7 +7,6 @@
 
 namespace {
 WebServer server(80);
-DNSServer dns;
 QR *drawing;
 bool started=false,registered=false,closing=false;
 uint32_t closeAt;
@@ -69,10 +67,11 @@ void sendTrack(bool xml){
  if(xml){
   char name[48];
   trackName(track,name,sizeof name);
+  server.sendHeader("X-Content-Type-Options","nosniff");
   server.sendHeader("Content-Disposition",String("attachment; filename=\"")+name+".gpx\"");
  }
  server.setContentLength(CONTENT_LENGTH_UNKNOWN);
- server.send(200,xml?"application/gpx+xml":"application/json","");
+ server.send(200,xml?"application/octet-stream":"application/json","");
  static Chunk chunk;
  chunk.used=0;
  if(writeTrack(track,xml,chunk)&&chunk.flush()){
@@ -91,8 +90,7 @@ void routes(){
  });
  server.on("/favicon.ico",HTTP_GET,[]{server.send(204);});
  server.onNotFound([]{
-  server.sendHeader("Location",url);
-  server.send(302,"text/plain","Open http://192.168.4.1/");
+  server.send(404,"text/plain","Not found");
  });
  registered=true;
 }
@@ -116,7 +114,6 @@ bool startPortal(TrackData data){
   WiFi.mode(WIFI_OFF);return false;
  }
  if(!registered)routes();
- dns.start(53,"*",addr);
  server.begin();started=true;closing=false;
  shareTouched=millis();
  Serial.printf("EXPORT ON points=%u QR=%u/%u heap=%u\n",stats->n,codes[0].size,codes[1].size,ESP.getFreeHeap());
@@ -124,17 +121,19 @@ bool startPortal(TrackData data){
 }
 void stopPortal(){
  if(!started)return;
- dns.stop();server.stop();WiFi.softAPdisconnect(true);WiFi.mode(WIFI_OFF);
+ server.stop();WiFi.softAPdisconnect(true);WiFi.mode(WIFI_OFF);
  started=false;memset(networkKey,0,sizeof networkKey);memset(codes,0,sizeof codes);
  Serial.println("EXPORT OFF");
 }
 void servePortal(){
  if(!started)return;
- dns.processNextRequest();
  server.handleClient();
  if(shareState==JOIN_NETWORK&&WiFi.softAPgetStationNum()){
   shareState=OPEN_LINK;shareTouched=millis();
   Serial.println("EXPORT CONNECTED");
- }else if(shareState==OPEN_LINK&&!WiFi.softAPgetStationNum())shareState=JOIN_NETWORK;
+ }else if(shareState==OPEN_LINK&&!WiFi.softAPgetStationNum()){
+  shareState=JOIN_NETWORK;
+  Serial.println("EXPORT PHONE LEFT, AP STILL ON");
+ }
  if(closing&&millis()-closeAt>700)shareState=CLOSED;
 }

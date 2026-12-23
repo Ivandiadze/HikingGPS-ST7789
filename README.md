@@ -156,12 +156,12 @@ Built for the stock seven-pin panel with `pio run -e c3` and LIMIT=4096. All sev
 
 | Resource | Used | Budget | Usage |
 | --- | ---: | ---: | ---: |
-| Static RAM | 121,844 B | 327,680 B | 37.2% |
-| Application flash | 1,069,870 B | 1,310,720 B | 81.6% |
+| Static RAM | 121,404 B | 327,680 B | 37.0% |
+| Application flash | 1,064,178 B | 1,310,720 B | 81.2% |
 
 [Download the application image](bin/firmware.bin) · [SHA-256 manifest](SHA256.txt)
 
-`afb046377fd8b6dafcb42daecbaeaa1fe701076cbd808289d0d18e9530ac09d1`
+`18be3ca5359273dca11c2165825e9ffb07ffd6a17196957410879a35c6575b4e`
 
 The application image matches the PlatformIO output byte for byte. esptool validated its checksum and embedded hash. Use PlatformIO for the first upload to a blank board so the bootloader and partition table are included. Preserve existing LittleFS data.
 
@@ -173,8 +173,8 @@ Before testing, match the six connections to the diagram above. The panel uses d
 
 1. On **TRACK SAVED**, tap **MD** until **EXPORT GPX** is highlighted and press **ACT**. Alternatively, hold **ACT + MD** together for three seconds from a normal screen. Pause recording first and exit return navigation. A paused draft takes priority over the last saved track.
 2. Scan the Wi-Fi QR with the iPhone camera. Join the temporary **HikingGPS-XXXX** network and stay connected even if iOS reports no internet. The screen also shows the network name and key for manual entry.
-3. When the phone joins, the display switches to a second QR for **http://192.168.4.1/**. The captive portal may open by itself. Use the second QR or type that address in Safari if the Wi-Fi window closes or blocks downloads.
-4. Review the track, distance, moving time, ascent, descent and elevation profile. The line preview is north-up and works offline. Tap **Download GPX**. In Safari Downloads or Files, select the file and choose **Share → OsmAnd**. You can also import the file from Tracks in OsmAnd. Download basemaps before a hike.
+3. When the phone joins, the display switches to a second QR for **http://192.168.4.1/**. Scan it to open the page in a full browser or enter the address in Safari. The tracker does not redirect connectivity checks. If iOS offers **Use Without Internet**, choose it to remain connected. Avoid the Captive Wi-Fi login window because it can display the GPX as text.
+4. Review the track, distance, moving time, ascent, descent and elevation profile. The line preview is north-up and works offline. Tap **Download GPX** and confirm the download in Safari. Wait for it to finish before disconnecting. In Safari Downloads or Files, select the file and choose **Share → OsmAnd**. You can also import the file from Tracks in OsmAnd. Download basemaps before a hike.
 5. Press **ACT** on the tracker or **Disconnect** in the browser to switch Wi-Fi off. The session also expires after five minutes without activity. Recording stays paused until you resume it.
 
 The tracker accepts one phone and generates a new password on each start. The page and track stay on the local network. Anyone who can join the network can read the track over HTTP, so keep the QR and key private. There is no cloud upload. Export leaves the recording and the saved file intact.
@@ -183,7 +183,7 @@ The device streams GPX 1.1 in small chunks. The first and last track points mark
 
 ### Export verification
 
-The ESP32-C3 loaded a four-point track saved by the earlier firmware. USB reported QR widths of 33 and 25 modules and 133,188 bytes of free heap on portal startup. The device log also confirmed page access, a JSON response and two GPX transfers. The host tests exercise a 4,096-point track, segment boundaries, UTC, missing altitude, CRC rejection, button combinations and session timeout. The Node test runs the page logic with a simulated canvas. Physical phone and OsmAnd behavior should be checked separately.
+The ESP32-C3 loaded a four-point track saved by the earlier firmware. USB reported QR widths of 33 and 25 modules and 135,660 bytes of free heap on portal startup. The GPX endpoint sends an attachment with a .gpx filename and application/octet-stream to discourage inline XML rendering. The host tests exercise a 4,096-point track, segment boundaries, UTC, missing altitude, CRC rejection, button combinations and session timeout. The Node test runs the page logic with a simulated canvas. Physical phone and OsmAnd behavior should be checked separately.
 
 The [page](web/index.html) is embedded as gzip in flash. Run `python tools/embed_web.py` after editing it, then rebuild with PlatformIO. Do not upload a filesystem image. USB commands `WIFI GPX` and `WIFI OFF` open and close a session at 115200 baud.
 
